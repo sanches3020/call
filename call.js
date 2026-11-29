@@ -27,7 +27,6 @@ class Call {
         this.status = status || function () {
         }
         this.videoElementId = videoElementId
-
         this.peer = new RTCPeerConnection(RTC_CONFIG)
         this.peer.onconnectionstatechange = () => {
             if (this.peer.connectionState === 'connected') {
@@ -46,7 +45,6 @@ class Call {
                 }
             }
         }
-
         this.peer.ontrack = (event) => {
             this.streamPlay(event)
         }
@@ -63,7 +61,7 @@ class Call {
             } else if (event.track.kind === 'video') {
                 this.screenStream = event.streams[0]
                 this.status('video_play')
-                setTimeout(() => { // for update ui and show videoElementId
+                setTimeout(() => {
                     let videoEl = document.getElementById(this.videoElementId)
                     if (videoEl) {
                         videoEl.srcObject = event.streams[0]
@@ -172,6 +170,7 @@ class Call {
         try {
             this.screenStream = await navigator.mediaDevices.getDisplayMedia({video: true})
             const screenTrack = this.screenStream.getVideoTracks()[0]
+            screenTrack.onended = () => this.stopScreenShare()
             if (this.peer) {
                 this.peer.addTrack(screenTrack, this.screenStream)
                 const offer = await this.peer.createOffer({offerToReceiveAudio: true, offerToReceiveVideo: true})
@@ -241,10 +240,20 @@ class Call {
         this.audioStream?.getTracks().forEach(track => track.stop())
         this.screenStream?.getTracks().forEach(track => track.stop())
         this.peer?.close()
-        if (this.speakTimeout)
+        this.peer = null
+        this.audioStream = null
+        this.screenStream = null
+        this.duration = 0
+        this.localCandidates = []
+        this.remoteCandidates = []
+        if (this.speakTimeout) {
             clearTimeout(this.speakTimeout)
-        if (this.durationTimer)
+            this.speakTimeout = null
+        }
+        if (this.durationTimer) {
             clearInterval(this.durationTimer)
+            this.durationTimer = null
+        }
         this.status('call_stop')
     }
 }

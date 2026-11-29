@@ -27,56 +27,79 @@
     <input type="text" id="message-input" placeholder="Введите сообщение..." required autocomplete="off">
     <button type="submit" id="send-btn">Отправить</button>
 </form>
-<video id="video1" style="width: 600px;height: 400px;"> </video>
+<video id="video1" autoplay playsinline style="width: 600px; height: 400px; object-fit: contain; background: #000;"></video>
 <button id="button1">Шарить</button>
+<button id="button2">Стоп</button>
 <script src="call.js"></script>
 <script>
     const urlParams = new URLSearchParams(location.search)
     const userName = urlParams.get('name') || 'Аноним'
-
+    const roomId = urlParams.get('room')
     document.getElementById('username-display').textContent = userName
-
     const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host
     const socketUrl = wsUrl + '?name=' + encodeURIComponent(userName)
-
     const chatWindow = document.getElementById('chat-window')
     const messageForm = document.getElementById('message-form')
     const toInput = document.getElementById('to-input')
     const typeInput = document.getElementById('type-input')
     const messageInput = document.getElementById('message-input')
     const button1Button = document.getElementById('button1')
+    const button2Button = document.getElementById('button2')
     const videoEl = document.getElementById('video1')
+    let isSharingScreen = false
+    if (roomId) {
+        toInput.value = roomId
+    }
     videoEl?.addEventListener('dblclick', () => {
-        if (!videoEl) return
-        document.fullscreenElement
-            ? document.exitFullscreen()
-            : videoEl.requestFullscreen().catch(() => {})
+        if (isSharingScreen) return
+        if (document.fullscreenElement) {
+            document.exitFullscreen()
+        } else {
+            videoEl.requestFullscreen().catch(() => {
+            })
+        }
     })
-
+    button1Button.addEventListener('click', () => {
+        if (activeCall) {
+            activeCall.shareScreen()
+            isSharingScreen = true
+        }
+    })
+    button2Button.addEventListener('click', () => {
+        if (activeCall) {
+            activeCall.stopScreenShare()
+            isSharingScreen = false
+        }
+    })
     function log(...args) {
         const msgDiv = document.createElement('div')
         msgDiv.textContent = args.join(' ')
         chatWindow.appendChild(msgDiv)
         chatWindow.scrollTop = chatWindow.scrollHeight
     }
-
     log('CONNECTING:', socketUrl)
     const socket = new WebSocket(socketUrl)
-
     socket.onopen = () => {
         log('CONNECTED')
+        if (roomId) {
+            socket.send(JSON.stringify({ type: 'room_join', room: roomId }))
+        }
         toInput.focus()
     }
-
     const sound_call = new Audio('/sounds/call.mp3')
     sound_call.loop = true
-
     socket.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data)
             log('WS <-', data.type)
             if (data.type === 'text') {
                 log(data.from, data.message)
+            }
+            if (data.type === 'auto_connect' && data.target) {
+                toInput.value = data.target
+                if (!activeCall && userName < data.target) {
+                    callBtn.click()
+                }
             }
             if (data.type === 'call_start') {
                 incomingCall = data
@@ -88,39 +111,33 @@
                 sound_call.pause()
                 callBtn.textContent = 'Позвонить'
             }
+            if (data.type === 'video_stop') {
+                isSharingScreen = false
+            }
             activeCall?.messageReceive(data)
         } catch {
             log(event.data)
         }
     }
-
     socket.onclose = () => {
         log('CLOSED')
     }
-
     socket.onerror = (error) => {
         log('ERROR')
         console.error(error)
     }
-
-
     let activeCall = null
     let incomingCall = null
     const callBtn = document.getElementById('call-btn')
-    button1Button.addEventListener('click', () => {
-        activeCall.shareScreen()
-    })
     callBtn.addEventListener('click', () => {
         navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-
-            if (!activeCall) { // позвонить
+            if (!activeCall) {
                 const to = incomingCall ? incomingCall.from : toInput.value.trim()
                 if (!to) return
-
                 activeCall = new Call((type, message) => {
                     socket.send(JSON.stringify({ to, type, message }))
                     log('WS ->', type)
-                },  (state) => {
+                }, (state) => {
                     if (state === 'call_start') {
                         sound_call.play()
                     }
@@ -129,10 +146,10 @@
                     }
                     if (state === 'call_stop' || state === 'error') {
                         activeCall = null
+                        isSharingScreen = false
                         callBtn.textContent = 'Позвонить'
                     }
-                },"video1")
-
+                }, "video1")
                 if (incomingCall) {
                     activeCall.messageReceive(incomingCall)
                 } else {
@@ -140,32 +157,38 @@
                 }
                 incomingCall = null
                 callBtn.textContent = 'Завершить'
-            } else { // Завершить
+            } else {
                 stream.getTracks().forEach(track => track.stop())
                 sound_call.pause()
                 activeCall.hangup()
+                isSharingScreen = false
                 callBtn.textContent = 'Позвонить'
             }
-
         }).catch(error => log('MIC ERROR:', error.name, error.message))
     })
-
     messageForm.addEventListener('submit', (event) => {
         event.preventDefault()
         const to = toInput.value
         const type = typeInput.value
         const message = messageInput.value
-
         if (to && type && message && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({
-                to: to,
-                type: type,
-                message: message
-            }))
+            if (roomId && to === roomId) {
+                socket.send(JSON.stringify({
+                    type: 'room_message',
+                    room: roomId,
+                    messageType: type,
+                    message: message
+                }))
+            } else {
+                socket.send(JSON.stringify({
+                    to: to,
+                    type: type,
+                    message: message
+                }))
+            }
             if (type === 'text') {
                 log('TO:', to, message)
             }
-
             messageInput.value = ''
             messageInput.focus()
         }
