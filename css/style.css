@@ -10,3 +10,21 @@ video:-webkit-full-screen, video:fullscreen { object-fit: contain !important; ba
 .voice-btn-red { background: var(--red); }
 .voice-btn-red:hover { background: #d12c3d; }
 .voice-status { background: rgba(69, 190, 136, 0.1); color: var(--green); border-radius: 8px; padding: 8px 12px; font-weight: bold; }
+
+@font-face {
+    font-family: 'Inter';
+    src: url('/fonts/Inter-VariableFont_opsz,wght.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Noto Sans';
+    src: url('/fonts/NotoSans-VariableFont_wdth,wght.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+body, input, button, textarea, select {
+    font-family: 'Inter', 'Noto Sans', sans-serif;
+}

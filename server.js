@@ -1,57 +1,83 @@
 import express from 'express'
 import fs from 'fs'
 import http from 'http'
+import {WebSocketServer} from 'ws'
+import logger from './logger.js'
 
 const app = express()
 app.use(express.static('.'))
 const server = http.createServer(app)
-import {WebSocketServer} from 'ws'
 
 const wss = new WebSocketServer({server})
 const connections = []
 const rooms = {}
 var users = []
 var history = []
-if (fs.existsSync("history.jsonl"))
+
+if (fs.existsSync("history.jsonl")) {
     history = fs.readFileSync("history.jsonl", {encoding: 'utf8'}).split("\n").filter(Boolean)
+}
 for (var line of history) {
     users.push(JSON.parse(line))
 }
+
 wss.on('connection', (conn, request) => {
     const name = new URLSearchParams(request.url.split('?')[1] ?? '').get('name')
-    if (!name || connections.some(s => s.name === name)) return conn.close()
+    if (!name) return conn.close()
+
+    for (let i = connections.length - 1; i >= 0; i--) {
+        if (connections[i].name === name) {
+            try {
+                connections[i].close()
+            } catch (_) {
+            }
+            connections.splice(i, 1)
+        }
+    }
+
     connections.push(conn)
     conn.name = name
+
     conn.on('message', (message) => {
-        const data = JSON.parse(message)
+        let data
+        try {
+            data = JSON.parse(message)
+        } catch {
+            return
+        }
+
         if (data.type === "user_info") {
             fs.appendFileSync("history.jsonl", JSON.stringify(data) + "\n")
+            return
         }
+
         if (data.type === 'room_join' && data.room) {
-            if (!rooms[data.room]) {
-                rooms[data.room] = []
+            const room = String(data.room)
+            if (!rooms[room]) {
+                rooms[room] = []
             }
-            if (!rooms[data.room].includes(conn.name)) {
-                rooms[data.room].push(conn.name)
+            if (!rooms[room].includes(conn.name)) {
+                rooms[room].push(conn.name)
             }
-            if (rooms[data.room].length === 2) {
-                const [userA, userB] = rooms[data.room]
-                connections.forEach(client => {
-                    if (client.readyState === 1 && (client.name === userA || client.name === userB)) {
-                        const target = client.name === userA ? userB : userA
-                        client.send(JSON.stringify({type: 'auto_connect', target, room: data.room}))
-                    }
-                })
+
+            const others = rooms[room].filter(n => n !== conn.name)
+            if (others.length > 0) {
+                const target = others[others.length - 1]
+                if (conn.readyState === 1) {
+                    conn.send(JSON.stringify({type: 'auto_connect', target, room}))
+                }
             }
             return
         }
+
         if (data.type === 'room_message' && data.room) {
-            const members = rooms[data.room] || []
+            const room = String(data.room)
+            const members = rooms[room] || []
             connections.forEach(client => {
                 if (client.readyState === 1 && client.name !== conn.name && members.includes(client.name)) {
                     client.send(JSON.stringify({
                         from: conn.name,
-                        room: data.room,
+                        room,
                         type: data.messageType || 'text',
                         message: data.message
                     }))
@@ -59,14 +85,19 @@ wss.on('connection', (conn, request) => {
             })
             return
         }
+
         connections.forEach(client => {
             if (client.name === data.to && client.readyState === 1) {
                 client.send(JSON.stringify({from: conn.name, type: data.type, message: data.message}))
             }
         })
     })
+
     conn.on('close', () => {
-        connections.splice(connections.indexOf(conn), 1)
+        const idx = connections.indexOf(conn)
+        if (idx !== -1) {
+            connections.splice(idx, 1)
+        }
         Object.keys(rooms).forEach(roomKey => {
             rooms[roomKey] = rooms[roomKey].filter(n => n !== conn.name)
             if (rooms[roomKey].length === 0) {
@@ -75,7 +106,6 @@ wss.on('connection', (conn, request) => {
         })
     })
 })
-import logger from './logger.js'
 
 logger.init(wss)
 const PORT = process.env.PORT ?? 801

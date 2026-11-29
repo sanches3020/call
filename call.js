@@ -21,6 +21,7 @@ class Call {
     durationTimer = null
     localCandidates = []
     remoteCandidates = []
+    isLocalScreenShare = false
 
     constructor(send, status, videoElementId) {
         this.send = send
@@ -50,25 +51,58 @@ class Call {
         }
     }
 
+    async flushCandidates() {
+        this.localCandidates.forEach(candidate => this.send('call_candidate', candidate))
+        this.localCandidates = []
+        for (const candidate of this.remoteCandidates) {
+            try {
+                await this.peer.addIceCandidate(candidate)
+            } catch (_) {
+            }
+        }
+        this.remoteCandidates = []
+    }
+
+    attachVideoStream(stream, muted = false) {
+        const videoEl = document.getElementById(this.videoElementId)
+        if (!videoEl) return
+        videoEl.muted = muted
+        videoEl.srcObject = stream
+        if (stream) {
+            videoEl.play().catch(() => {
+            })
+        }
+    }
+
     streamPlay(event) {
-        if (event.streams && event.streams[0]) {
-            if (event.track.kind === 'audio') {
+        if (event.track.kind === 'audio') {
+            if (event.streams && event.streams[0]) {
                 let audio = new Audio()
                 audio.srcObject = event.streams[0]
-                audio.play()
+                audio.play().catch(() => {
+                })
                 this.status('audio_play')
                 this.initAudioAnalyser(event.streams[0])
-            } else if (event.track.kind === 'video') {
-                this.screenStream = event.streams[0]
-                this.status('video_play')
-                setTimeout(() => {
-                    let videoEl = document.getElementById(this.videoElementId)
-                    if (videoEl) {
-                        videoEl.srcObject = event.streams[0]
-                        videoEl.play()
-                    }
-                }, 50)
             }
+        } else if (event.track.kind === 'video') {
+            if (this.isLocalScreenShare) return
+            const stream = (event.streams && event.streams[0]) || new MediaStream([event.track])
+            this.screenStream = stream
+            this.status('video_play')
+            this.attachVideoStream(stream, false)
+            event.track.onended = () => {
+                this.clearVideoElement()
+                this.status('video_stop')
+            }
+        }
+    }
+
+    clearVideoElement() {
+        const videoEl = document.getElementById(this.videoElementId)
+        if (videoEl) {
+            videoEl.pause()
+            videoEl.muted = false
+            videoEl.srcObject = null
         }
     }
 
@@ -98,8 +132,7 @@ class Call {
                 await this.peer.setLocalDescription(await this.peer.createAnswer())
                 this.status('call_connecting', 'Подключение...')
                 this.send('call_answer', this.peer.localDescription)
-                this.localCandidates.forEach(candidate => this.send('call_candidate', candidate))
-                this.remoteCandidates.forEach(candidate => this.peer.addIceCandidate(candidate))
+                await this.flushCandidates()
             } catch (err) {
                 this.status('error', err.toString())
             }
@@ -109,6 +142,7 @@ class Call {
                     await this.peer.setRemoteDescription(data.message)
                     await this.peer.setLocalDescription(await this.peer.createAnswer())
                     this.send('call_answer', this.peer.localDescription)
+                    await this.flushCandidates()
                 } catch (err) {
                     this.status('error', err.toString())
                 }
@@ -120,8 +154,7 @@ class Call {
                         return
                     this.status('call_connecting', 'Подключение...')
                     await this.peer.setRemoteDescription(data.message)
-                    this.localCandidates.forEach(candidate => this.send('call_candidate', candidate))
-                    this.remoteCandidates.forEach(candidate => this.peer.addIceCandidate(candidate))
+                    await this.flushCandidates()
                 } catch (err) {
                     this.status('error', err.toString())
                 }
@@ -129,7 +162,10 @@ class Call {
         } else if (data.type === 'call_candidate') {
             if (this.peer) {
                 if (this.peer.remoteDescription) {
-                    this.peer.addIceCandidate(data.message)
+                    try {
+                        await this.peer.addIceCandidate(data.message)
+                    } catch (_) {
+                    }
                 } else {
                     this.remoteCandidates.push(data.message)
                 }
@@ -137,6 +173,9 @@ class Call {
         } else if (data.type === 'call_stop') {
             this.callStop()
         } else if (data.type === 'video_stop') {
+            this.isLocalScreenShare = false
+            this.screenStream = null
+            this.clearVideoElement()
             this.status('video_stop')
         }
     }
@@ -166,34 +205,54 @@ class Call {
         }
     }
 
+    cleanupLocalScreen({notifyRemote = false} = {}) {
+        if (this.screenStream) {
+            this.screenStream.getTracks().forEach(track => track.stop())
+            this.screenStream = null
+        }
+        if (this.peer && this.isLocalScreenShare) {
+            const sender = this.peer.getSenders().find(s => s.track && s.track.kind === 'video')
+            if (sender) this.peer.removeTrack(sender)
+        }
+        if (this.isLocalScreenShare) {
+            this.clearVideoElement()
+            if (notifyRemote) {
+                this.send('video_stop', {})
+            }
+            this.status('video_stop')
+        }
+        this.isLocalScreenShare = false
+    }
+
     async shareScreen() {
         try {
-            this.screenStream = await navigator.mediaDevices.getDisplayMedia({video: true})
+            if (!this.peer) return
+            this.cleanupLocalScreen({notifyRemote: false})
+            this.screenStream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false})
             const screenTrack = this.screenStream.getVideoTracks()[0]
+            this.isLocalScreenShare = true
             screenTrack.onended = () => this.stopScreenShare()
-            if (this.peer) {
+
+            const videoSender = this.peer.getSenders().find(s => s.track && s.track.kind === 'video')
+            if (videoSender) {
+                await videoSender.replaceTrack(screenTrack)
+            } else {
                 this.peer.addTrack(screenTrack, this.screenStream)
-                const offer = await this.peer.createOffer({offerToReceiveAudio: true, offerToReceiveVideo: true})
-                await this.peer.setLocalDescription(offer)
-                this.send('call_offer', this.peer.localDescription)
-                this.status('video_start')
-                this.streamPlay({track: screenTrack, streams: [this.screenStream]})
             }
+
+            const offer = await this.peer.createOffer({offerToReceiveAudio: true, offerToReceiveVideo: true})
+            await this.peer.setLocalDescription(offer)
+            this.send('call_offer', this.peer.localDescription)
+            this.status('video_start')
         } catch (error) {
+            this.isLocalScreenShare = false
             this.status('error', error.toString())
         }
     }
 
     stopScreenShare() {
-        if (this.screenStream) {
-            this.screenStream.getTracks().forEach(track => track.stop())
-            if (this.peer) {
-                let sender = this.peer.getSenders().find(s => s.track && s.track.kind === 'video')
-                if (sender) this.peer.removeTrack(sender)
-            }
-            this.send('video_stop', {})
-            this.status('video_stop')
-            this.screenStream = null
+        if (this.screenStream || this.isLocalScreenShare) {
+            this.cleanupLocalScreen({notifyRemote: true})
         }
     }
 
@@ -239,10 +298,12 @@ class Call {
     callStop() {
         this.audioStream?.getTracks().forEach(track => track.stop())
         this.screenStream?.getTracks().forEach(track => track.stop())
+        this.clearVideoElement()
         this.peer?.close()
         this.peer = null
         this.audioStream = null
         this.screenStream = null
+        this.isLocalScreenShare = false
         this.duration = 0
         this.localCandidates = []
         this.remoteCandidates = []
