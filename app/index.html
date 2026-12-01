@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Prototype</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <script src="node_modules/angular/angular.min.js"></script>
+    <script src="node_modules/angular-aria/angular-aria.min.js"></script>
+    <script src="node_modules/angular-animate/angular-animate.min.js"></script>
+
+    <script src="node_modules/angular-messages/angular-messages.min.js"></script>
+    <script src="node_modules/angular-material/angular-material.min.js"></script>
+    <link href="node_modules/angular-material/angular-material.min.css" rel="stylesheet">
+    <link rel="preload" href="node_modules/material-icons/iconfont/material-icons.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="node_modules/material-icons/iconfont/material-icons.css">
+
+    <script src="node_modules/@uirouter/angularjs/release/angular-ui-router.min.js"></script>
+
+    <link href="helpers.css" rel="stylesheet">
+    <link href="style.css" rel="stylesheet">
+    <link href="anim.css" rel="stylesheet">
+    <link href="views/theme/style.css" rel="stylesheet">
+
+    <script src="app.js"></script>
+    <script src="utils.js"></script>
+    <script src="services.js"></script>
+    <script src="controller.js"></script>
+    <script src="views/home/controller.js"></script>
+    <script src="views/dialog/controller.js"></script>
+    <script src="views/sheet/controller.js"></script>
+</head>
+<body class="col back-black text-white nowrap noselect scroll-disabled"
+    ng-app="controller"
+    ng-controller="main"
+    ng-cloak>
+    <div class="row acc back-gray100 ph16 pv8 gap8">
+        <md-button class="md-icon-button"
+            ng-click="toggleMenu()"
+            md-no-ink>
+            <md-icon>menu</md-icon>
+        </md-button>
+        <div class="text3 bold">
+            Prototype
+        </div>
+        <div class="flex">
+        </div>
+    </div>
+    <div class="row flex">
+        <md-sidenav class="md-sidenav-left md-whiteframe-z2 back-gray100 text-white scroll-disabled"
+            md-component-id="left"
+            md-is-open="is_menu_open"
+            md-is-locked-open="is_menu_open"
+            md-disable-backdrop>
+            <div class="col gap4">
+                <div class="row p8 r4 gap8 relative"
+                    ng-repeat="item in menu track by $index"
+                    ng-click="openMenu(item)"
+                    md-ink-ripple>
+                    <md-icon class="m0" ng-if="item.icon">{{item.icon}}</md-icon>
+                    <div class="text4 text-crop">{{item.title}}</div>
+                </div>
+            </div>
+        </md-sidenav>
+        <div class="flex col back-gray50">
+            <div class="flex row">
+                <div class="flex col fade scroll-vertical" ui-view>
+                </div>
+                <div class="col expand-width" ng-class="{'opened': rightOpen}">
+                    <div class="fill-height p16 back-gray100 border-gray r8" style="width: 280px">
+                        <div class="size16 bold">Правая панель</div>
+                        <div class="size12 text-gray">Расширяется в потоке и отодвигает контент вьюхи влево.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="expand-height" ng-class="{'opened': bottomOpen}">
+                <div class="p16 back-gray100 border-gray r8" style="height: 160px">
+                    <div class="size16 bold">Нижняя панель</div>
+                    <div class="size12 text-gray">Расширяется в потоке и уменьшает высоту вьюхи сверху.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

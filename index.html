@@ -16,10 +16,9 @@
 <body class="back-black text-gray row fill">
 
 <div class="col w400 back-gray50 border-gray-soft fill-height">
-    <span class="text4 bold text-gray p8 mb16 border-gray-soft" style="margin-bottom: 16px;">Личные сообщения</span>
-    <input class="back-gray100 border-gray-soft text-gray p8 text4 r8" id="to-input" type="text"
-           placeholder="Кому (ID/Имя)..." required autocomplete="off"
-           style="width: calc(100% - 16px); margin: 0 8px;">
+    <span class="text4 bold text-gray p8 mb8 border-gray-soft">Личные сообщения</span>
+    <input class="w350 back-gray100 border-gray-soft text-gray m0 p8 text4 r8" id="to-input" type="text"
+           placeholder="Кому (ID/Имя)..." required autocomplete="off">
 
     <div class="flex col scroll p8 gap8" id="chat-window"></div>
 
@@ -79,9 +78,12 @@
 <script src="call.js"></script>
 <script>
     const $ = id => document.getElementById(id)
-    const urlParams = new URLSearchParams(location.search)
-    const userName = urlParams.get('name') || 'Аноним'
-    const roomId = urlParams.get('room')
+    const NAME_STORAGE_KEY = 'call_username'
+    const params = new URLSearchParams(location.search)
+    const generateName = () => `user_${Math.random().toString(36).slice(2, 7)}`
+    const userName = (params.get('name') || sessionStorage.getItem(NAME_STORAGE_KEY) || generateName()).trim()
+    sessionStorage.setItem(NAME_STORAGE_KEY, userName)
+    const roomId = params.get('room')
     $('username-display').textContent = userName
 
     const socketUrl = `${location.protocol === 'https:' ? 'wss://' : 'ws://'}${location.host}?name=${encodeURIComponent(userName)}`
@@ -101,10 +103,8 @@
     const peerAvatarLetter = $('peer-avatar-letter')
     const stageStatusText = $('stage-status-text')
 
-    let isSharingScreen = false
-    let localStream = null
-    let activeCall = null
-    let incomingCall = null
+    const sound_call = new Audio('/sounds/anthemclassical.mp3')
+    sound_call.loop = true
 
     const hiddenEvents = new Set([
         'text', 'room_message', 'call_candidate', 'call_start', 'call_offer',
@@ -113,19 +113,24 @@
     ])
     const hiddenPrefixes = ['WS <-', 'WS ->', 'CONNECTING:', 'CONNECTED', 'CLOSED', 'ERROR', 'MIC ERROR:']
 
-    function updatePeerCard() {
+    let isSharingScreen = false
+    let localStream = null
+    let activeCall = null
+    let incomingCall = null
+
+    const updatePeerCard = () => {
         const target = toInput.value.trim()
         peerNameDisplay.textContent = target || 'Собеседник не выбран'
         peerAvatarLetter.textContent = target ? target.charAt(0).toUpperCase() : '?'
     }
 
-    function showVideoStage(show, statusText) {
+    const showVideoStage = (show, statusText) => {
         if (statusText) stageStatusText.textContent = statusText
         videoEl.classList.toggle('hide', !show)
         stagePlaceholder.classList.toggle('hide', show)
     }
 
-    function setCallControlsState(inCall) {
+    const setCallControlsState = (inCall) => {
         callBtn.classList.toggle('hide', inCall)
         hangupBtn.classList.toggle('hide', !inCall)
         if (inCall) {
@@ -136,14 +141,15 @@
         }
     }
 
-    function stopScreenUI() {
+    const stopScreenUI = () => {
         isSharingScreen = false
         showVideoStage(false, activeCall ? 'В голосовом звонке' : 'Ожидание подключения или демонстрации экрана')
     }
 
-    function finishCall() {
-        localStream?.getTracks().forEach(track => track.stop())
+    const finishCall = () => {
+        localStream?.getTracks().forEach(t => t.stop())
         localStream = null
+        incomingCall = null
         sound_call.pause()
         activeCall?.hangup()
         activeCall = null
@@ -151,16 +157,16 @@
         setCallControlsState(false)
     }
 
-    function log(...args) {
+    const log = (...args) => {
         const text = args.join(' ')
-        if (hiddenPrefixes.some(prefix => text.startsWith(prefix))) return
-        const msgDiv = document.createElement('div')
-        msgDiv.textContent = text
-        sysLog.appendChild(msgDiv)
+        if (hiddenPrefixes.some(p => text.startsWith(p))) return
+        const div = document.createElement('div')
+        div.textContent = text
+        sysLog.append(div)
         sysLog.scrollTop = sysLog.scrollHeight
     }
 
-    function logChat(sender, text, isOwn = false) {
+    const logChat = (sender, text, isOwn = false) => {
         const card = document.createElement('div')
         card.className = isOwn
             ? 'col gap4 p8 r8 back-gray200 border-gray-soft'
@@ -175,8 +181,21 @@
         body.textContent = text
 
         card.append(header, body)
-        chatWindow.appendChild(card)
+        chatWindow.append(card)
         chatWindow.scrollTop = chatWindow.scrollHeight
+    }
+
+    const sendMessage = () => {
+        const to = toInput.value.trim()
+        const message = messageInput.value
+        if (!to || !message || socket.readyState !== WebSocket.OPEN) return
+        const payload = roomId && to === roomId
+            ? {type: 'room_message', room: roomId, messageType: 'text', message}
+            : {to, type: 'text', message}
+        socket.send(JSON.stringify(payload))
+        logChat(userName, message, true)
+        messageInput.value = ''
+        messageInput.focus()
     }
 
     toInput.addEventListener('input', updatePeerCard)
@@ -191,12 +210,9 @@
 
     videoEl?.addEventListener('dblclick', () => {
         if (isSharingScreen || videoEl.classList.contains('hide')) return
-        if (document.fullscreenElement) {
-            document.exitFullscreen()
-        } else {
-            videoEl.requestFullscreen().catch(() => {
-            })
-        }
+        document.fullscreenElement
+            ? document.exitFullscreen()
+            : videoEl.requestFullscreen().catch(() => {})
     })
 
     button1Button.addEventListener('click', () => {
@@ -212,11 +228,16 @@
     })
 
     hangupBtn.addEventListener('click', finishCall)
+    sendBtn.addEventListener('click', sendMessage)
+    messageInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault()
+            sendMessage()
+        }
+    })
 
     log('CONNECTING:', socketUrl)
     const socket = new WebSocket(socketUrl)
-    const sound_call = new Audio('/sounds/call.mp3')
-    sound_call.loop = true
 
     socket.onopen = () => {
         log('CONNECTED')
@@ -234,7 +255,6 @@
             } else if (data.type === 'auto_connect' && data.target) {
                 toInput.value = data.target
                 updatePeerCard()
-                if (!activeCall && userName < data.target) callBtn.click()
             } else if (data.type === 'call_start') {
                 incomingCall = data
                 if (data.from) {
@@ -242,6 +262,7 @@
                     updatePeerCard()
                 }
                 sound_call.play()
+                callBtn.classList.remove('hide')
                 callBtnLabel.textContent = 'Ответить'
                 stageStatusText.textContent = 'Входящий звонок...'
             } else if (data.type === 'call_answer') {
@@ -249,7 +270,6 @@
                 sound_call.pause()
                 setCallControlsState(true)
             } else if (data.type === 'call_stop') {
-                incomingCall = null
                 finishCall()
             } else if (data.type === 'video_stop') {
                 stopScreenUI()
@@ -269,11 +289,12 @@
 
     callBtn.addEventListener('click', () => {
         if (activeCall) return
+        const acceptedIncoming = incomingCall
+        const to = acceptedIncoming ? acceptedIncoming.from : toInput.value.trim()
+        if (!to) return
+
         navigator.mediaDevices.getUserMedia({audio: true}).then(stream => {
             localStream = stream
-            const acceptedIncoming = incomingCall
-            const to = acceptedIncoming ? acceptedIncoming.from : toInput.value.trim()
-            if (!to) return
             updatePeerCard()
 
             activeCall = new Call((type, message) => {
@@ -308,29 +329,6 @@
                 setCallControlsState(true)
             }
         }).catch(error => log('MIC ERROR:', error.name, error.message))
-    })
-
-    function sendMessage() {
-        const to = toInput.value.trim()
-        const message = messageInput.value
-        if (!to || !message || socket.readyState !== WebSocket.OPEN) return
-
-        const payload = roomId && to === roomId
-            ? {type: 'room_message', room: roomId, messageType: 'text', message}
-            : {to, type: 'text', message}
-
-        socket.send(JSON.stringify(payload))
-        logChat(userName, message, true)
-        messageInput.value = ''
-        messageInput.focus()
-    }
-
-    sendBtn.addEventListener('click', sendMessage)
-    messageInput.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-            event.preventDefault()
-            sendMessage()
-        }
     })
 </script>
 </body>

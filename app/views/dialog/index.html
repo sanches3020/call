@@ -1,0 +1,17 @@
+<md-dialog class="col p16 gap16">
+    <div class="row gap8 acc">
+        <div class="flex bold size20 text-white">Диалог</div>
+        <div class="row p8 r100 capsule acc">
+            <md-icon class="m0" ng-click="cancel()">close</md-icon>
+        </div>
+    </div>
+    <div class="col gap4">
+        <div class="size12 text-gray">Имя</div>
+        <input ng-model="name" placeholder="Введите имя" />
+    </div>
+    <p class="size12 text-gray">Random id: {{ params.randomId }}</p>
+    <div class="row gap8 aec">
+        <md-button ng-click="cancel()">Отмена</md-button>
+        <md-button class="md-raised" ng-click="submit()">Сохранить</md-button>
+    </div>
+</md-dialog>

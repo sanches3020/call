@@ -1,0 +1,61 @@
+.text0 {
+    font-size: 50px;
+    line-height: 55px;
+    font-weight: bold;
+}
+
+.text1 {
+    text-wrap: wrap;
+    font-size: 32px;
+    line-height: 39px;
+    font-weight: 500;
+}
+
+.text2 {
+    font-size: 24px;
+    line-height: 29px;
+    font-weight: 300;
+}
+
+.text3 {
+    font-size: 20px;
+    line-height: 29px;
+    font-weight: 300;
+}
+
+.text4 {
+    font-size: 16px;
+    font-weight: 300;
+}
+
+.text5 {
+    font-size: 12px;
+    font-weight: 300;
+}
+
+@media (max-width: 660px) {
+    .text1 {
+        font-size: 24px;
+        line-height: 29px;
+    }
+
+    .text2 {
+        font-size: 18px;
+        line-height: 22px;
+    }
+
+    .text3 {
+        font-size: 16px;
+        line-height: 20px;
+    }
+
+    .text4 {
+        font-size: 14px;
+        line-height: 18px;
+    }
+
+    .text5 {
+        font-size: 11px;
+        line-height: 14px;
+    }
+}
