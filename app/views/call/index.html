@@ -1,0 +1,28 @@
+<div class="col flex back-black fill-height relative text-gray">
+    <div class="col flex back-black scroll relative" id="sys-log">
+        <video class="fill back-black" id="video1" autoplay playsinline
+            ng-class="{hide: !showVideo}" ng-dblclick="toggleFullscreen()"></video>
+
+        <div class="flex col acc asc p16 gap16" id="stage-placeholder" ng-class="{hide: showVideo}">
+            <div class="back-gray200 border-accent r100 img100 row acc asc">
+                <span class="text2 bold text-gray" id="peer-avatar-letter">{{peerAvatar}}</span>
+            </div>
+            <div class="col acc gap4">
+                <span class="text3 bold text-gray" id="peer-name-display">{{peerName}}</span>
+                <span class="text4 text-gray" id="stage-status-text">{{stageStatus}}</span>
+            </div>
+        </div>
+        <div ng-repeat="line in logs track by $index">{{line}}</div>
+    </div>
+
+    <div class="row acc asc p16 gap16">
+        <button class="r8 p8 text4 bold row acc asc gap4" type="button" ng-click="createRoom()">
+            Создать комнату
+        </button>
+        <button class="r8 p8 text4 bold row acc asc gap4" type="button"
+            ng-click="shareScreen()" ng-disabled="!inCall">
+            <img class="img20" src="/utils/icon/monitor-svgrepo-com.svg" alt="">
+            Шарить экран
+        </button>
+    </div>
+</div>

@@ -1,15 +1,15 @@
 services:
-
-  app:
-    image: nginx:alpine
+  wss:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "node server.js"
     restart: always
-    ports:
-      - "8081:80"
     volumes:
-      - ./app:/usr/share/nginx/html:ro
+      - .:/app
+    ports:
+      - "801:801"
     networks:
-      - base
-
+      - global
 networks:
-  base:
-    driver: bridge
+  global:
+    external: true
