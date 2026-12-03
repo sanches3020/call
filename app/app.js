@@ -2,14 +2,14 @@ const app = angular.module('controller', ['ui.router', 'ngMaterial', 'ngAnimate'
 
 app.config(function ($stateProvider, $urlRouterProvider, $locationProvider, $mdThemingProvider, $mdAriaProvider) {
     $stateProvider
-        .state('home', {
-            url: '/home',
-            templateUrl: 'views/home/index.html',
-            controller: 'home',
+        .state('call', {
+            url: '/call',
+            templateUrl: 'views/call/index.html',
+            controller: 'call',
             resolve: {}
         })
 
-    $urlRouterProvider.otherwise('/home')
+    $urlRouterProvider.otherwise('/call')
     $locationProvider.hashPrefix('')
     $mdAriaProvider.disableWarnings()
     $mdThemingProvider.theme('default').dark()

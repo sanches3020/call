@@ -19,16 +19,12 @@
 
     <link href="helpers.css" rel="stylesheet">
     <link href="style.css" rel="stylesheet">
-    <link href="anim.css" rel="stylesheet">
-    <link href="views/theme/style.css" rel="stylesheet">
 
     <script src="app.js"></script>
-    <script src="utils.js"></script>
     <script src="services.js"></script>
+    <script src="call.js"></script>
     <script src="controller.js"></script>
-    <script src="views/home/controller.js"></script>
-    <script src="views/dialog/controller.js"></script>
-    <script src="views/sheet/controller.js"></script>
+    <script src="views/call/controller.js"></script>
 </head>
 <body class="col back-black text-white nowrap noselect scroll-disabled"
     ng-app="controller"
@@ -63,21 +59,7 @@
             </div>
         </md-sidenav>
         <div class="flex col back-gray50">
-            <div class="flex row">
-                <div class="flex col fade scroll-vertical" ui-view>
-                </div>
-                <div class="col expand-width" ng-class="{'opened': rightOpen}">
-                    <div class="fill-height p16 back-gray100 border-gray r8" style="width: 280px">
-                        <div class="size16 bold">Правая панель</div>
-                        <div class="size12 text-gray">Расширяется в потоке и отодвигает контент вьюхи влево.</div>
-                    </div>
-                </div>
-            </div>
-            <div class="expand-height" ng-class="{'opened': bottomOpen}">
-                <div class="p16 back-gray100 border-gray r8" style="height: 160px">
-                    <div class="size16 bold">Нижняя панель</div>
-                    <div class="size12 text-gray">Расширяется в потоке и уменьшает высоту вьюхи сверху.</div>
-                </div>
+            <div class="flex col fade scroll-vertical" ui-view>
             </div>
         </div>
     </div>

@@ -5,7 +5,7 @@ import {WebSocketServer} from 'ws'
 import logger from './logger.js'
 
 const app = express()
-app.use(express.static('.'))
+app.use(express.static('app'))
 const server = http.createServer(app)
 
 const wss = new WebSocketServer({server})

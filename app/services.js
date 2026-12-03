@@ -16,69 +16,6 @@ app.service('settings', function () {
     this.remove = (key) => safe(() => localStorage.removeItem(key))
 })
 
-app.service('api', function ($http, $q, $mdToast, $rootScope) {
-    function begin() {
-        $rootScope.in_progress = true
-    }
-
-    function end() {
-        $rootScope.in_progress = false
-    }
-
-    function prepareUrl(url) {
-        if (url.startsWith('/'))
-            url = url.substring(1)
-        if (!url.startsWith('http'))
-            url = '/' + url
-        return url
-    }
-
-    function showMessage(message, styleClass = 'red-toast') {
-        if (message == null) message = 'Ошибка'
-        $mdToast.show($mdToast.simple()
-            .toastClass(styleClass)
-            .position('top right')
-            .textContent(message)
-            .hideDelay(3000))
-    }
-
-    this.success = function (message = 'Сохранено') {
-        showMessage(message, 'green-toast')
-    }
-
-    this.error = function (message) {
-        showMessage(message, 'red-toast')
-    }
-
-    function unwrap(response) {
-        return response.data
-    }
-
-    function catchError(response) {
-        showMessage(response.data?.message)
-        return $q.reject(response)
-    }
-
-    this.get = function (url, params) {
-        begin()
-        url = prepareUrl(url)
-        return $http.get(url, {params: Object.assign({}, params)})
-            .then(unwrap)
-            .catch(catchError)
-            .finally(end)
-    }
-
-    this.post = function (url, data, params) {
-        begin()
-        url = prepareUrl(url)
-        return $http.post(url, data, {params: Object.assign({}, params)})
-            .then(unwrap)
-            .catch(catchError)
-            .finally(end)
-    }
-
-})
-
 app.factory('dialog', function ($rootScope, $mdDialog) {
     return function (ctrl, tmpl, data, ev) {
         return $mdDialog.show({
@@ -122,5 +59,41 @@ app.factory('sheet', function ($rootScope, $document, $mdBottomSheet) {
 app.factory('randId', function () {
     return function randId() {
         return 'id-' + Math.random().toString(36).slice(2, 10)
+    }
+})
+
+app.factory('socket', function ($rootScope) {
+    let ws = null
+    const listeners = {open: [], message: [], close: [], error: []}
+
+    const dispatch = (event, data) => {
+        $rootScope.$applyAsync(() => listeners[event].forEach(fn => fn(data)))
+    }
+
+    return {
+        connect: function (url) {
+            ws = new WebSocket(url)
+            ws.onopen = () => dispatch('open')
+            ws.onmessage = (event) => {
+                let data
+                try {
+                    data = JSON.parse(event.data)
+                } catch {
+                    data = event.data
+                }
+                dispatch('message', data)
+            }
+            ws.onclose = () => dispatch('close')
+            ws.onerror = (error) => dispatch('error', error)
+        },
+        send: function (data) {
+            if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data))
+        },
+        isOpen: function () {
+            return !!ws && ws.readyState === WebSocket.OPEN
+        },
+        on: function (event, fn) {
+            listeners[event].push(fn)
+        }
     }
 })

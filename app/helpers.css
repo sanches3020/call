@@ -718,6 +718,7 @@ body, html, .fill {
 .border-gray200 { border: 1px solid var(--gray200); }
 .border-gray400 { border: 1px solid var(--gray400); }
 .border-gray500 { border: 1px solid var(--gray500); }
+.border-gray-soft { border: 1px solid rgba(255, 255, 255, 0.06); }
 
 .size8 { font-size: 8px; }
 .size12 { font-size: 12px; }
@@ -728,6 +729,63 @@ body, html, .fill {
 .size32 { font-size: 32px; }
 .size64 { font-size: 64px; }
 .size200 { font-size: 200px; }
+
+.img12 {
+    width: 12px;
+    height: 12px;
+    min-width: 12px;
+    min-height: 12px;
+}
+
+.img16 {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
+}
+
+.img20 {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+}
+
+.img32 {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+}
+
+.img40 {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+}
+
+.img64 {
+    width: 64px;
+    height: 64px;
+    min-width: 64px;
+    min-height: 64px;
+}
+
+.img100 {
+    width: 100px;
+    height: 100px;
+    min-width: 100px;
+    min-height: 100px;
+}
+
+.w350 {
+    width: 350px;
+}
+
+.w400 {
+    width: 400px;
+}
 
 .white { color: var(--white); }
 .white-static { color: var(--white); }

@@ -1,19 +1,8 @@
-app.controller('main', function ($scope, $rootScope, $state, dialog, settings) {
-    $rootScope.in_progress = false
+app.controller('main', function ($scope, $state, settings) {
     $scope.is_menu_open = settings.get('menu_open') === '1'
-    $scope.rightOpen = false
-    $scope.bottomOpen = false
-
-    $scope.toggleRight = function () {
-        $scope.rightOpen = !$scope.rightOpen
-    }
-
-    $scope.toggleBottom = function () {
-        $scope.bottomOpen = !$scope.bottomOpen
-    }
 
     $scope.menu = [
-        {title: 'Домашняя', state: 'home', icon: 'home'}
+        {title: 'Звонок', state: 'call', icon: 'call'}
     ]
 
     $scope.toggleMenu = function () {
