@@ -1,5 +1,4 @@
 import express from 'express'
-import fs from 'fs'
 import http from 'http'
 import {WebSocketServer} from 'ws'
 import logger from './logger.js'
@@ -11,14 +10,15 @@ const server = http.createServer(app)
 const wss = new WebSocketServer({server})
 const connections = []
 const rooms = {}
-var users = []
-var history = []
 
-if (fs.existsSync("history.jsonl")) {
-    history = fs.readFileSync("history.jsonl", {encoding: 'utf8'}).split("\n").filter(Boolean)
-}
-for (var line of history) {
-    users.push(JSON.parse(line))
+const leaveRoom = (room, name) => {
+    if (!rooms[room]?.includes(name)) return
+    rooms[room] = rooms[room].filter(n => n !== name)
+    rooms[room].forEach(n => {
+        const client = connections.find(c => c.name === n && c.readyState === 1)
+        client?.send(JSON.stringify({from: name, to: room, type: 'room_leave', message: name}))
+    })
+    if (rooms[room].length === 0) delete rooms[room]
 }
 
 wss.on('connection', (conn, request) => {
@@ -46,13 +46,8 @@ wss.on('connection', (conn, request) => {
             return
         }
 
-        if (data.type === "user_info") {
-            fs.appendFileSync("history.jsonl", JSON.stringify(data) + "\n")
-            return
-        }
-
-        if (data.type === 'room_join' && data.room) {
-            const room = String(data.room)
+        if (data.type === 'room_join' && data.to) {
+            const room = String(data.to)
             if (!rooms[room]) {
                 rooms[room] = []
             }
@@ -60,24 +55,24 @@ wss.on('connection', (conn, request) => {
                 rooms[room].push(conn.name)
             }
 
-            const others = rooms[room].filter(n => n !== conn.name)
-            if (others.length > 0) {
-                const target = others[others.length - 1]
-                if (conn.readyState === 1) {
-                    conn.send(JSON.stringify({type: 'auto_connect', target, room}))
-                }
-            }
+            conn.send(JSON.stringify({from: room, to: conn.name, type: 'room_peers', message: rooms[room].slice()}))
+
+            rooms[room].forEach(name => {
+                if (name === conn.name) return
+                const client = connections.find(c => c.name === name && c.readyState === 1)
+                client?.send(JSON.stringify({from: conn.name, to: name, type: 'room_join', message: room}))
+            })
             return
         }
 
-        if (data.type === 'room_message' && data.room) {
-            const room = String(data.room)
+        if (data.type === 'room_message' && data.to) {
+            const room = String(data.to)
             const members = rooms[room] || []
             connections.forEach(client => {
                 if (client.readyState === 1 && client.name !== conn.name && members.includes(client.name)) {
                     client.send(JSON.stringify({
                         from: conn.name,
-                        room,
+                        to: room,
                         type: data.messageType || 'text',
                         message: data.message
                     }))
@@ -86,9 +81,14 @@ wss.on('connection', (conn, request) => {
             return
         }
 
+        if (data.type === 'room_leave' && data.to) {
+            leaveRoom(String(data.to), conn.name)
+            return
+        }
+
         connections.forEach(client => {
             if (client.name === data.to && client.readyState === 1) {
-                client.send(JSON.stringify({from: conn.name, type: data.type, message: data.message}))
+                client.send(JSON.stringify({from: conn.name, to: data.to, type: data.type, message: data.message}))
             }
         })
     })
@@ -98,12 +98,8 @@ wss.on('connection', (conn, request) => {
         if (idx !== -1) {
             connections.splice(idx, 1)
         }
-        Object.keys(rooms).forEach(roomKey => {
-            rooms[roomKey] = rooms[roomKey].filter(n => n !== conn.name)
-            if (rooms[roomKey].length === 0) {
-                delete rooms[roomKey]
-            }
-        })
+        if (connections.some(c => c.name === conn.name)) return
+        Object.keys(rooms).forEach(roomKey => leaveRoom(roomKey, conn.name))
     })
 })
 

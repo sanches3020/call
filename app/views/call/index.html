@@ -4,25 +4,41 @@
             ng-class="{hide: !showVideo}" ng-dblclick="toggleFullscreen()"></video>
 
         <div class="flex col acc asc p16 gap16" id="stage-placeholder" ng-class="{hide: showVideo}">
-            <div class="back-gray200 border-accent r100 img100 row acc asc">
-                <span class="text2 bold text-gray" id="peer-avatar-letter">{{peerAvatar}}</span>
-            </div>
-            <div class="col acc gap4">
-                <span class="text3 bold text-gray" id="peer-name-display">{{peerName}}</span>
-                <span class="text4 text-gray" id="stage-status-text">{{stageStatus}}</span>
-            </div>
+            <span class="text3 bold text-gray" id="stage-status-text">{{stageStatus}}</span>
         </div>
         <div ng-repeat="line in logs track by $index">{{line}}</div>
     </div>
 
-    <div class="row acc asc p16 gap16">
-        <button class="r8 p8 text4 bold row acc asc gap4" type="button" ng-click="createRoom()">
-            Создать комнату
+    <div class="row acc p16 gap16">
+        <button class="r8 p8 text4 bold row acc asc gap4" type="button"
+            ng-click="toggleMute()" ng-disabled="!inCall" aria-label="Микрофон">
+            <md-icon>{{muted ? 'mic_off' : 'mic'}}</md-icon>
         </button>
         <button class="r8 p8 text4 bold row acc asc gap4" type="button"
-            ng-click="shareScreen()" ng-disabled="!inCall">
-            <img class="img20" src="/utils/icon/monitor-svgrepo-com.svg" alt="">
-            Шарить экран
+            ng-click="toggleVideo()" ng-disabled="!inCall" aria-label="Видео">
+            <md-icon>{{selfVideoOn ? 'videocam_off' : 'videocam'}}</md-icon>
         </button>
+        <button class="r8 p8 text4 bold row acc asc gap4" type="button"
+            ng-click="toggleShare()" ng-disabled="!inCall" aria-label="Экран">
+            <md-icon>{{sharing ? 'stop_screen_share' : 'screen_share'}}</md-icon>
+        </button>
+        <button class="r8 p8 text4 bold row acc asc gap4 back-red" type="button"
+            ng-click="leaveRoom()" ng-disabled="!inCall" aria-label="Выйти">
+            <md-icon>call_end</md-icon>
+        </button>
+    </div>
+
+    <div class="col gap8 absolute right top p16" ng-show="inCall">
+        <div class="relative r8 back-gray100" ng-repeat="p in peers track by p.name">
+            <div class="relative img100 r8 back-gray200 row acc asc"
+                ng-class="p.speaking ? 'border-accent' : 'border-gray-soft'">
+                <video class="fill back-black" style="object-fit: cover"
+                    ng-attr-id="{{p.self ? 'local-camera' : 'peer-video-' + p.name}}"
+                    autoplay playsinline ng-show="p.videoOn"></video>
+                <span class="text2 bold text-gray" ng-hide="p.videoOn">{{p.name.charAt(0).toUpperCase()}}</span>
+                <md-icon class="m0 absolute right bottom size16" ng-show="p.muted">mic_off</md-icon>
+            </div>
+            <div class="text5 text-gray text-crop p4">{{p.name}}</div>
+        </div>
     </div>
 </div>
