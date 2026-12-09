@@ -29,8 +29,9 @@
     </div>
 
     <div class="col gap8 absolute right top p16" ng-show="inCall">
-        <div class="relative r8 back-gray100" ng-repeat="p in peers track by p.name">
-            <div class="relative img100 r8 back-gray200 row acc asc"
+        <div class="relative r8 back-gray100" ng-repeat="p in peers track by p.name"
+            ng-click="selectPeer(p.name)">
+            <div class="relative r8 back-gray200 row acc asc" style="width: 176px; height: 99px"
                 ng-class="p.speaking ? 'border-accent' : 'border-gray-soft'">
                 <video class="fill back-black" style="object-fit: cover"
                     ng-attr-id="{{p.self ? 'local-camera' : 'peer-video-' + p.name}}"

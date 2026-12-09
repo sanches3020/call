@@ -1,11 +1,16 @@
-app.controller('call', function ($scope, $timeout, $location, socket) {
+app.controller('call', function ($scope, $timeout, socket) {
     const NAME_STORAGE_KEY = 'call_username'
     const params = new URLSearchParams(location.search)
-    const hashParams = new URLSearchParams(location.hash.split('?')[1] || '')
     const generateName = () => `user_${Math.random().toString(36).slice(2, 7)}`
     const userName = (params.get('name') || sessionStorage.getItem(NAME_STORAGE_KEY) || generateName()).trim()
     sessionStorage.setItem(NAME_STORAGE_KEY, userName)
-    let roomId = hashParams.get('room') || params.get('room')
+    const hashQuery = location.hash.split('?')[1] || ''
+    let roomId = hashQuery && !hashQuery.includes('=') ? decodeURIComponent(hashQuery) : null
+
+    const writeRoomUrl = (room) => {
+        const base = location.hash.split('?')[0] || '#/call'
+        history.replaceState(null, '', location.pathname + location.search + base + (room ? '?' + encodeURIComponent(room) : ''))
+    }
 
     $scope.logs = []
     $scope.inCall = false
@@ -20,9 +25,16 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
     const peerState = {}
     let members = []
     let stageOwner = null
+    let pinned = null
 
     const sound_call = new Audio('/sounds/call.mp3')
     sound_call.loop = true
+
+    const playSound = (file) => {
+        const audio = new Audio('/sounds/' + file)
+        audio.play().catch(() => {
+        })
+    }
 
     const hiddenEvents = new Set([
         'text', 'room_message', 'call_candidate', 'call_start', 'call_offer',
@@ -51,19 +63,26 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
     }
 
     const setStage = (owner, stream) => {
-        if (!stream || (stageOwner && owner !== 'self' && stageOwner !== owner)) return
+        if (!stream) return
         stageOwner = owner
         const el = document.getElementById('video1')
         if (!el) return
         if (el.srcObject !== stream) el.srcObject = stream
+        const call = calls[owner]
+        el.muted = !(call && call.remoteScreenStream === stream)
         el.play().catch(() => {
         })
         $scope.showVideo = true
-        $scope.stageStatus = owner === 'self' ? 'Вы демонстрируете свой экран' : 'Демонстрация экрана — ' + owner
+        if (owner === 'self') {
+            $scope.stageStatus = stream === localScreenStream ? 'Вы демонстрируете свой экран' : 'Ваше видео'
+        } else if (call && call.remoteScreenStream === stream) {
+            $scope.stageStatus = 'Демонстрация экрана — ' + owner
+        } else {
+            $scope.stageStatus = 'Видео — ' + owner
+        }
     }
 
-    const clearStage = (owner) => {
-        if (stageOwner !== owner) return
+    const clearStage = () => {
         stageOwner = null
         const el = document.getElementById('video1')
         if (el) {
@@ -71,12 +90,30 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             el.srcObject = null
         }
         $scope.showVideo = false
+        $scope.stageStatus = Object.keys(calls).length ? 'В звонке' : 'Ожидание подключения или демонстрации экрана'
+    }
+
+    const updateStage = () => {
+        if (pinned) {
+            const call = calls[pinned]
+            const stream = pinned === 'self'
+                ? ($scope.sharing ? localScreenStream : ($scope.selfVideoOn ? localCameraStream : null))
+                : (call && (call.remoteScreenStream || (getPeerState(pinned).videoOn ? call.peerStream : null)))
+            if (stream) {
+                setStage(pinned, stream)
+                return
+            }
+        }
+        if ($scope.sharing && localScreenStream) {
+            setStage('self', localScreenStream)
+            return
+        }
         const next = Object.keys(calls).find(n => calls[n].remoteScreenStream)
         if (next) {
             setStage(next, calls[next].remoteScreenStream)
-        } else {
-            $scope.stageStatus = Object.keys(calls).length ? 'В звонке' : 'Ожидание подключения или демонстрации экрана'
+            return
         }
+        clearStage()
     }
 
     const removePeer = (name) => {
@@ -84,12 +121,18 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
         delete calls[name]
         delete peerState[name]
         members = members.filter(n => n !== name)
-        if (stageOwner === name) clearStage(name)
+        if (pinned === name) pinned = null
+        if (stageOwner === name) updateStage()
         syncPeers()
         if (call && call.peer) {
             call.callStop()
             call.send('call_stop')
         }
+    }
+
+    $scope.selectPeer = (name) => {
+        pinned = pinned === name ? null : name
+        updateStage()
     }
 
     const onCallState = (name, state, detail) => $scope.$applyAsync(() => {
@@ -103,10 +146,11 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             if (!stageOwner) $scope.stageStatus = 'В звонке'
         } else if (state === 'video_start') {
             $scope.sharing = true
+            updateStage()
         } else if (state === 'video_play') {
-            setStage(name, detail)
+            updateStage()
         } else if (state === 'video_stop') {
-            clearStage(name)
+            updateStage()
         } else if (state === 'audio_start') {
             getPeerState(name).speaking = true
             syncPeers()
@@ -142,6 +186,7 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
     $scope.toggleMute = () => {
         if (!$scope.inCall) return
         $scope.muted = !$scope.muted
+        playSound($scope.muted ? 'mute.mp3' : 'unmute.mp3')
         Object.values(calls).forEach(c => c.setMuted($scope.muted))
         syncPeers()
     }
@@ -153,6 +198,7 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             Object.values(calls).forEach(c => c.disableCamera())
             stopLocalCamera()
             syncPeers()
+            updateStage()
             return
         }
         getLocalCamera().then(stream => $scope.$applyAsync(() => {
@@ -166,6 +212,7 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             }
             Object.values(calls).forEach(c => c.enableCamera())
             syncPeers()
+            updateStage()
         })).catch(e => $scope.$applyAsync(() => log('CAMERA ERROR:', e.name, e.message)))
     }
 
@@ -173,7 +220,8 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
         $scope.sharing = false
         Object.values(calls).forEach(c => c.stopScreenShare())
         stopLocalScreen()
-        if (stageOwner === 'self') clearStage('self')
+        playSound('share_screen_off.mp3')
+        updateStage()
     }
 
     $scope.toggleShare = () => {
@@ -187,7 +235,8 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             stream.getVideoTracks()[0].onended = () => $scope.$applyAsync(stopShare)
             $scope.$applyAsync(() => {
                 $scope.sharing = true
-                setStage('self', stream)
+                playSound('share_screen.mp3')
+                updateStage()
                 Object.values(calls).forEach(c => c.shareScreen())
             })
         }).catch(e => $scope.$applyAsync(() => log('SCREEN ERROR:', e.name, e.message)))
@@ -200,7 +249,8 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
         members = []
         stopLocalCamera()
         stopLocalScreen()
-        if (stageOwner) clearStage(stageOwner)
+        pinned = null
+        clearStage()
         sound_call.pause()
         $scope.inCall = false
         $scope.sharing = false
@@ -209,7 +259,7 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
         $scope.stageStatus = 'Ожидание подключения или демонстрации экрана'
         if (roomId) socket.send({to: roomId, type: 'room_leave', message: null})
         roomId = null
-        $location.search('room', null).replace()
+        writeRoomUrl(null)
         syncPeers()
     }
 
@@ -230,8 +280,8 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
     socket.on('open', () => {
         log('CONNECTED')
         if (!roomId) {
-            roomId = `room_${Math.random().toString(36).slice(2, 10)}`
-            $location.search('room', roomId).replace()
+            roomId = Math.random().toString(36).slice(2, 10)
+            writeRoomUrl(roomId)
         }
         socket.send({to: roomId, type: 'room_join', message: null})
     })
@@ -250,10 +300,12 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
             syncPeers()
         } else if (data.type === 'room_join' && data.from) {
             if (!members.includes(data.from)) members.push(data.from)
+            playSound('join.mp3')
             $scope.inCall = true
             createCall(data.from, false)
             syncPeers()
         } else if (data.type === 'room_leave' && data.from) {
+            playSound('leave.mp3')
             removePeer(data.from)
         } else if (data.from && ['call_start', 'call_answer', 'call_offer', 'call_candidate', 'call_stop', 'video_stop', 'camera_state', 'audio_state'].includes(data.type)) {
             if (data.type === 'call_start') sound_call.play()
@@ -272,7 +324,10 @@ app.controller('call', function ($scope, $timeout, $location, socket) {
         }
     })
 
-    socket.on('close', () => log('CLOSED'))
+    socket.on('close', () => {
+        log('CLOSED')
+        playSound('disconnect.mp3')
+    })
 
     socket.on('error', (error) => {
         log('ERROR')

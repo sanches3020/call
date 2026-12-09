@@ -72,19 +72,25 @@ app.factory('socket', function ($rootScope) {
 
     return {
         connect: function (url) {
-            ws = new WebSocket(url)
-            ws.onopen = () => dispatch('open')
-            ws.onmessage = (event) => {
-                let data
-                try {
-                    data = JSON.parse(event.data)
-                } catch {
-                    data = event.data
+            const open = () => {
+                ws = new WebSocket(url)
+                ws.onopen = () => dispatch('open')
+                ws.onmessage = (event) => {
+                    let data
+                    try {
+                        data = JSON.parse(event.data)
+                    } catch {
+                        data = event.data
+                    }
+                    dispatch('message', data)
                 }
-                dispatch('message', data)
+                ws.onclose = () => {
+                    dispatch('close')
+                    setTimeout(open, 2000)
+                }
+                ws.onerror = (error) => dispatch('error', error)
             }
-            ws.onclose = () => dispatch('close')
-            ws.onerror = (error) => dispatch('error', error)
+            open()
         },
         send: function (data) {
             if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data))
