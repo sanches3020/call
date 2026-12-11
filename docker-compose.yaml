@@ -6,8 +6,6 @@ services:
     restart: always
     volumes:
       - .:/app
-    ports:
-      - "801:801"
     networks:
       - global
 networks:
