@@ -13,6 +13,8 @@ app.controller('call', function ($scope, $timeout, socket) {
     }
 
     $scope.logs = []
+    $scope.logsOpen = false
+    $scope.logsUnread = 0
     $scope.inCall = false
     $scope.showVideo = false
     $scope.sharing = false
@@ -42,17 +44,55 @@ app.controller('call', function ($scope, $timeout, socket) {
         'call_duration', 'room_join', 'room_peers', 'room_leave',
         'video_stop', 'camera_state', 'audio_state'
     ])
-    const hiddenPrefixes = ['WS <-', 'WS ->', 'CONNECTING:', 'CONNECTED', 'CLOSED', 'ERROR']
+    const hiddenPrefixes = ['WS <-', 'WS ->']
 
     const log = (...args) => {
         const text = args.join(' ')
         if (hiddenPrefixes.some(p => text.startsWith(p))) return
-        $scope.$applyAsync(() => $scope.logs.push(text))
+        $scope.$applyAsync(() => {
+            $scope.logs.push(text)
+            if ($scope.logs.length > 500) $scope.logs.splice(0, $scope.logs.length - 500)
+            if (!$scope.logsOpen && text.startsWith('ERROR')) $scope.logsUnread++
+        })
         $timeout(() => {
             const sysLog = document.getElementById('sys-log')
             if (sysLog) sysLog.scrollTop = sysLog.scrollHeight
         })
     }
+
+    $scope.toggleLogs = () => {
+        $scope.logsOpen = !$scope.logsOpen
+        if (!$scope.logsOpen) return
+        $scope.logsUnread = 0
+        $timeout(() => {
+            const sysLog = document.getElementById('sys-log')
+            if (sysLog) sysLog.scrollTop = sysLog.scrollHeight
+        })
+    }
+
+    $scope.clearLogs = () => {
+        $scope.logs = []
+        $scope.logsUnread = 0
+    }
+
+    const reportError = (context, detail) => {
+        const message = String((detail && (detail.stack || detail.message || detail.name)) || detail || 'Неизвестная ошибка')
+        log('ERROR', context + ':', message)
+        socket.send({
+            type: 'client_error',
+            level: 'error',
+            message: {context, message, room: roomId, user: userName}
+        })
+    }
+
+    const onWindowError = (event) => reportError('window', event.error || event.message)
+    const onUnhandledRejection = (event) => reportError('promise', event.reason)
+    window.addEventListener('error', onWindowError)
+    window.addEventListener('unhandledrejection', onUnhandledRejection)
+    $scope.$on('$destroy', () => {
+        window.removeEventListener('error', onWindowError)
+        window.removeEventListener('unhandledrejection', onUnhandledRejection)
+    })
 
     const getPeerState = (name) => peerState[name] || (peerState[name] = {videoOn: false, muted: false, speaking: false})
 
@@ -141,6 +181,8 @@ app.controller('call', function ($scope, $timeout, socket) {
         } else if (state === 'call_connecting') {
             sound_call.pause()
             $scope.stageStatus = detail || 'Соединение...'
+        } else if (state === 'reconnecting') {
+            $scope.stageStatus = detail || 'Восстановление соединения...'
         } else if (state === 'call_connected') {
             sound_call.pause()
             if (!stageOwner) $scope.stageStatus = 'В звонке'
@@ -157,9 +199,9 @@ app.controller('call', function ($scope, $timeout, socket) {
         } else if (state === 'audio_stop') {
             getPeerState(name).speaking = false
             syncPeers()
-        } else if (state === 'camera_error' || state === 'share_error') {
-            log(state.toUpperCase() + ':', detail)
-        } else if (state === 'call_stop' || state === 'error') {
+        } else if (state === 'camera_error' || state === 'share_error' || state === 'error') {
+            reportError(name, detail)
+        } else if (state === 'call_stop') {
             removePeer(name)
         }
     })
@@ -172,7 +214,11 @@ app.controller('call', function ($scope, $timeout, socket) {
                 if (!hiddenEvents.has(type)) log('WS ->', type)
             },
             (state, detail) => onCallState(name, state, detail),
-            'peer-video-' + name
+            'peer-video-' + name,
+            {
+                polite: userName > name,
+                log: (message) => log('RTC [' + name + ']:', message)
+            }
         )
         calls[name] = call
         const state = getPeerState(name)
@@ -284,6 +330,11 @@ app.controller('call', function ($scope, $timeout, socket) {
             writeRoomUrl(roomId)
         }
         socket.send({to: roomId, type: 'room_join', message: null})
+        Object.values(calls).forEach(call => call.resume())
+    })
+
+    socket.on('reconnecting', (info) => {
+        log('RECONNECT:', 'попытка ' + info.attempt + ', через ' + Math.round(info.delay / 1000) + 'с')
     })
 
     socket.on('message', (data) => {
@@ -295,12 +346,17 @@ app.controller('call', function ($scope, $timeout, socket) {
 
         if (data.type === 'room_peers') {
             members = Array.isArray(data.message) ? data.message.slice() : []
+            const online = Array.isArray(data.online) ? data.online : members
+            Object.keys(calls).forEach(n => {
+                if (!members.includes(n)) removePeer(n)
+            })
             $scope.inCall = true
-            members.filter(n => n !== userName).forEach(n => createCall(n, true))
+            online.filter(n => n !== userName).forEach(n => createCall(n, true))
             syncPeers()
         } else if (data.type === 'room_join' && data.from) {
+            const known = members.includes(data.from) || !!calls[data.from]
             if (!members.includes(data.from)) members.push(data.from)
-            playSound('join.mp3')
+            if (!known) playSound('join.mp3')
             $scope.inCall = true
             createCall(data.from, false)
             syncPeers()
@@ -325,12 +381,11 @@ app.controller('call', function ($scope, $timeout, socket) {
     })
 
     socket.on('close', () => {
-        log('CLOSED')
-        playSound('disconnect.mp3')
+        log('CLOSED', 'переподключение...')
     })
 
     socket.on('error', (error) => {
-        log('ERROR')
+        log('ERROR', 'WebSocket:', (error && (error.message || error.type)) || 'ошибка соединения')
         console.error(error)
     })
 

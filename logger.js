@@ -1,7 +1,17 @@
+import fs from 'fs'
+
+const ERROR_LOG = 'errors.log'
+
 function write(level, message) {
     const timestamp = new Date().toISOString()
     const logLine = timestamp + ' ' + level + ' ' + message
     console.log(logLine)
+    if (level === 'ERROR') {
+        try {
+            fs.appendFileSync(ERROR_LOG, logLine + "\n")
+        } catch (_) {
+        }
+    }
 }
 
 process.on('unhandledRejection', (reason) => {
