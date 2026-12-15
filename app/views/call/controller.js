@@ -1,4 +1,4 @@
-app.controller('call', function ($scope, $timeout, socket) {
+app.controller('call', function ($scope, socket) {
     const NAME_STORAGE_KEY = 'call_username'
     const params = new URLSearchParams(location.search)
     const generateName = () => `user_${Math.random().toString(36).slice(2, 7)}`
@@ -12,9 +12,6 @@ app.controller('call', function ($scope, $timeout, socket) {
         history.replaceState(null, '', location.pathname + location.search + base + (room ? '?' + encodeURIComponent(room) : ''))
     }
 
-    $scope.logs = []
-    $scope.logsOpen = false
-    $scope.logsUnread = 0
     $scope.inCall = false
     $scope.showVideo = false
     $scope.sharing = false
@@ -38,51 +35,13 @@ app.controller('call', function ($scope, $timeout, socket) {
         })
     }
 
-    const hiddenEvents = new Set([
-        'text', 'room_message', 'call_candidate', 'call_start', 'call_offer',
-        'call_answer', 'call_stop', 'call_connecting', 'call_connected',
-        'call_duration', 'room_join', 'room_peers', 'room_leave',
-        'video_stop', 'camera_state', 'audio_state'
-    ])
-    const hiddenPrefixes = ['WS <-', 'WS ->']
+    const log = (...args) => console.log('[call]', ...args)
 
-    const log = (...args) => {
-        const text = args.join(' ')
-        if (hiddenPrefixes.some(p => text.startsWith(p))) return
-        $scope.$applyAsync(() => {
-            $scope.logs.push(text)
-            if ($scope.logs.length > 500) $scope.logs.splice(0, $scope.logs.length - 500)
-            if (!$scope.logsOpen && text.startsWith('ERROR')) $scope.logsUnread++
-        })
-        $timeout(() => {
-            const sysLog = document.getElementById('sys-log')
-            if (sysLog) sysLog.scrollTop = sysLog.scrollHeight
-        })
-    }
-
-    $scope.toggleLogs = () => {
-        $scope.logsOpen = !$scope.logsOpen
-        if (!$scope.logsOpen) return
-        $scope.logsUnread = 0
-        $timeout(() => {
-            const sysLog = document.getElementById('sys-log')
-            if (sysLog) sysLog.scrollTop = sysLog.scrollHeight
-        })
-    }
-
-    $scope.clearLogs = () => {
-        $scope.logs = []
-        $scope.logsUnread = 0
-    }
+    const send = (to, type, message) => socket.send({from: userName, to, type, message})
 
     const reportError = (context, detail) => {
         const message = String((detail && (detail.stack || detail.message || detail.name)) || detail || 'Неизвестная ошибка')
-        log('ERROR', context + ':', message)
-        socket.send({
-            type: 'client_error',
-            level: 'error',
-            message: {context, message, room: roomId, user: userName}
-        })
+        console.error('[call] ERROR', context + ':', message)
     }
 
     const onWindowError = (event) => reportError('window', event.error || event.message)
@@ -209,10 +168,7 @@ app.controller('call', function ($scope, $timeout, socket) {
     const createCall = (name, initiator) => {
         if (calls[name]) return calls[name]
         const call = new Call(
-            (type, message) => {
-                socket.send({to: name, type, message})
-                if (!hiddenEvents.has(type)) log('WS ->', type)
-            },
+            (type, message) => send(name, type, message),
             (state, detail) => onCallState(name, state, detail),
             'peer-video-' + name,
             {
@@ -303,7 +259,7 @@ app.controller('call', function ($scope, $timeout, socket) {
         $scope.selfVideoOn = false
         $scope.muted = false
         $scope.stageStatus = 'Ожидание подключения или демонстрации экрана'
-        if (roomId) socket.send({to: roomId, type: 'room_leave', message: null})
+        if (roomId) send(roomId, 'room_leave', null)
         roomId = null
         writeRoomUrl(null)
         syncPeers()
@@ -321,37 +277,25 @@ app.controller('call', function ($scope, $timeout, socket) {
 
     const socketUrl = `${location.protocol === 'https:' ? 'wss://' : 'ws://'}${location.host}?name=${encodeURIComponent(userName)}`
 
-    log('CONNECTING:', socketUrl)
-
     socket.on('open', () => {
-        log('CONNECTED')
         if (!roomId) {
             roomId = Math.random().toString(36).slice(2, 10)
             writeRoomUrl(roomId)
         }
-        socket.send({to: roomId, type: 'room_join', message: null})
+        send(roomId, 'room_join', null)
         Object.values(calls).forEach(call => call.resume())
     })
 
-    socket.on('reconnecting', (info) => {
-        log('RECONNECT:', 'попытка ' + info.attempt + ', через ' + Math.round(info.delay / 1000) + 'с')
-    })
-
     socket.on('message', (data) => {
-        if (typeof data !== 'object' || data === null) {
-            log(data)
-            return
-        }
-        if (!hiddenEvents.has(data.type)) log('WS <-', data.type)
+        if (typeof data !== 'object' || data === null) return
 
         if (data.type === 'room_peers') {
             members = Array.isArray(data.message) ? data.message.slice() : []
-            const online = Array.isArray(data.online) ? data.online : members
             Object.keys(calls).forEach(n => {
                 if (!members.includes(n)) removePeer(n)
             })
             $scope.inCall = true
-            online.filter(n => n !== userName).forEach(n => createCall(n, true))
+            members.filter(n => n !== userName).forEach(n => createCall(n, true))
             syncPeers()
         } else if (data.type === 'room_join' && data.from) {
             const known = members.includes(data.from) || !!calls[data.from]
@@ -378,15 +322,6 @@ app.controller('call', function ($scope, $timeout, socket) {
             const call = calls[data.from] || (['call_start', 'call_offer'].includes(data.type) ? createCall(data.from, false) : null)
             call?.messageReceive(data)
         }
-    })
-
-    socket.on('close', () => {
-        log('CLOSED', 'переподключение...')
-    })
-
-    socket.on('error', (error) => {
-        log('ERROR', 'WebSocket:', (error && (error.message || error.type)) || 'ошибка соединения')
-        console.error(error)
     })
 
     socket.connect(socketUrl)

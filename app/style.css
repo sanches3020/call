@@ -153,10 +153,6 @@ md-icon {
     margin: 0;
 }
 
-.row > md-sidenav {
-    flex-shrink: 1;
-}
-
 @media (max-width: 660px) {
     .text1 {
         font-size: 24px;

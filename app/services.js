@@ -64,59 +64,19 @@ app.factory('randId', function () {
 
 app.factory('socket', function ($rootScope) {
     let ws = null
-    let url = null
-    let attempt = 0
-    let reconnectTimer = null
-    let manualClose = false
-    const pendingLogs = []
-    const listeners = {open: [], message: [], close: [], error: [], reconnecting: []}
+    const listeners = {open: [], message: [], close: [], error: []}
 
     const dispatch = (event, data) => {
-        $rootScope.$applyAsync(() => (listeners[event] || []).forEach(fn => fn(data)))
+        $rootScope.$applyAsync(() => listeners[event].forEach(fn => fn(data)))
     }
 
-    const flushLogs = () => {
-        while (pendingLogs.length && ws && ws.readyState === WebSocket.OPEN) {
-            const entry = pendingLogs.shift()
-            try {
-                ws.send(JSON.stringify(entry))
-            } catch (_) {
-                break
-            }
-        }
-    }
+    const log = (direction, data) => console.log('WS ' + direction, data)
 
-    const clearTimer = () => {
-        if (reconnectTimer) {
-            clearTimeout(reconnectTimer)
-            reconnectTimer = null
-        }
-    }
-
-    const backoff = (n) => Math.min(30000, 1000 * Math.pow(2, n)) + Math.floor(Math.random() * 500)
-
-    const scheduleReconnect = () => {
-        if (manualClose || !url) return
-        const delay = backoff(attempt++)
-        dispatch('reconnecting', {attempt, delay})
-        clearTimer()
-        reconnectTimer = setTimeout(open, delay)
-    }
-
-    const open = () => {
-        if (!url || manualClose) return
-        clearTimer()
-        try {
-            ws = new WebSocket(url)
-        } catch (error) {
-            dispatch('error', error)
-            scheduleReconnect()
-            return
-        }
+    const open = (url) => {
+        ws = new WebSocket(url)
         ws.onopen = () => {
-            attempt = 0
+            log('open', url)
             dispatch('open')
-            flushLogs()
         }
         ws.onmessage = (event) => {
             let data
@@ -125,58 +85,32 @@ app.factory('socket', function ($rootScope) {
             } catch {
                 data = event.data
             }
+            log('<-', data)
             dispatch('message', data)
         }
-        ws.onclose = (event) => {
-            dispatch('close', event)
-            scheduleReconnect()
+        ws.onclose = () => {
+            log('close', 'переподключение через 2с')
+            dispatch('close')
+            setTimeout(() => open(url), 2000)
         }
-        ws.onerror = (error) => dispatch('error', error)
+        ws.onerror = (error) => {
+            console.error('WS error', error)
+            dispatch('error', error)
+        }
     }
 
     return {
-        connect: function (target) {
-            url = target
-            manualClose = false
-            attempt = 0
-            clearTimer()
-            if (ws) {
-                try {
-                    ws.onclose = null
-                    ws.close()
-                } catch (_) {
-                }
-                ws = null
-            }
-            open()
-        },
-        disconnect: function () {
-            manualClose = true
-            clearTimer()
-            if (ws) {
-                try {
-                    ws.close()
-                } catch (_) {
-                }
-                ws = null
-            }
+        connect: function (url) {
+            open(url)
         },
         send: function (data) {
             if (ws && ws.readyState === WebSocket.OPEN) {
+                log('->', data)
                 ws.send(JSON.stringify(data))
-                return true
             }
-            if (data && data.type === 'client_error') {
-                pendingLogs.push(data)
-                if (pendingLogs.length > 50) pendingLogs.shift()
-            }
-            return false
-        },
-        isOpen: function () {
-            return !!ws && ws.readyState === WebSocket.OPEN
         },
         on: function (event, fn) {
-            (listeners[event] || (listeners[event] = [])).push(fn)
+            listeners[event].push(fn)
         }
     }
 })

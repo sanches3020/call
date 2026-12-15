@@ -1,5 +1,4 @@
 import express from 'express'
-import fs from 'fs'
 import http from 'http'
 import {WebSocketServer} from 'ws'
 import logger from './logger.js'
@@ -13,19 +12,6 @@ const connections = []
 const rooms = {}
 const leaveTimers = new Map()
 const LEAVE_GRACE_MS = 15000
-var users = []
-var history = []
-
-if (fs.existsSync("history.jsonl")) {
-    history = fs.readFileSync("history.jsonl", {encoding: 'utf8'}).split("\n").filter(Boolean)
-}
-for (var line of history) {
-    try {
-        users.push(JSON.parse(line))
-    } catch (error) {
-        logger.error('HISTORY READ failed: ' + (error?.message || String(error)))
-    }
-}
 
 const isOnline = (name) => connections.some(c => c.name === name && c.readyState === 1)
 
@@ -96,22 +82,7 @@ wss.on('connection', (conn, request) => {
             return
         }
 
-        if (data.type === "user_info") {
-            try {
-                fs.appendFileSync("history.jsonl", JSON.stringify(data) + "\n")
-            } catch (error) {
-                logger.error('HISTORY WRITE failed: ' + (error?.message || String(error)))
-            }
-            return
-        }
-
-        if (data.type === 'client_error') {
-            const detail = typeof data.message === 'object' ? JSON.stringify(data.message) : String(data.message)
-            logger.error('CLIENT ERROR [' + name + '] ' + detail)
-            return
-        }
-
-        const room = data.room ?? data.to
+        const room = data.to ?? data.to
 
         if (data.type === 'room_join' && room) {
             const roomId = String(room)
@@ -143,22 +114,6 @@ wss.on('connection', (conn, request) => {
 
         if (data.type === 'room_leave' && room) {
             leaveRoom(String(room), conn.name)
-            return
-        }
-
-        if (data.type === 'room_message' && room) {
-            const roomId = String(room)
-            const members = rooms[roomId] || []
-            connections.forEach(client => {
-                if (client.readyState === 1 && client.name !== conn.name && members.includes(client.name)) {
-                    client.send(JSON.stringify({
-                        from: conn.name,
-                        room: roomId,
-                        type: data.messageType || 'text',
-                        message: data.message
-                    }))
-                }
-            })
             return
         }
 
