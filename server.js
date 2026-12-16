@@ -9,11 +9,6 @@ const server = http.createServer(app)
 
 const wss = new WebSocketServer({server})
 const connections = []
-const rooms = {}
-const leaveTimers = new Map()
-const LEAVE_GRACE_MS = 15000
-
-const isOnline = (name) => connections.some(c => c.name === name && c.readyState === 1)
 
 const sendTo = (name, payload) => {
     connections.forEach(client => {
@@ -26,38 +21,9 @@ const sendTo = (name, payload) => {
     })
 }
 
-const leaveRoom = (room, name) => {
-    const members = rooms[room]
-    if (!members || !members.includes(name)) return
-    rooms[room] = members.filter(n => n !== name)
-    rooms[room].forEach(n => sendTo(n, {from: name, to: room, type: 'room_leave', message: name}))
-    if (rooms[room].length === 0) delete rooms[room]
-}
-
-const clearLeaveTimer = (name) => {
-    const timer = leaveTimers.get(name)
-    if (timer) {
-        clearTimeout(timer)
-        leaveTimers.delete(name)
-    }
-}
-
-const scheduleLeave = (name) => {
-    clearLeaveTimer(name)
-    const timer = setTimeout(() => {
-        leaveTimers.delete(name)
-        if (isOnline(name)) return
-        Object.keys(rooms).forEach(room => leaveRoom(room, name))
-        logger.log('REMOVED inactive user ' + name)
-    }, LEAVE_GRACE_MS)
-    leaveTimers.set(name, timer)
-}
-
 wss.on('connection', (conn, request) => {
     const name = new URLSearchParams(request.url.split('?')[1] ?? '').get('name')
     if (!name) return conn.close()
-
-    clearLeaveTimer(name)
 
     for (let i = connections.length - 1; i >= 0; i--) {
         if (connections[i].name === name) {
@@ -82,48 +48,9 @@ wss.on('connection', (conn, request) => {
             return
         }
 
-        const room = data.to ?? data.to
-
-        if (data.type === 'room_join' && room) {
-            const roomId = String(room)
-            if (!rooms[roomId]) {
-                rooms[roomId] = []
-            }
-            if (!rooms[roomId].includes(conn.name)) {
-                rooms[roomId].push(conn.name)
-            }
-
-            const members = rooms[roomId].slice()
-            if (conn.readyState === 1) {
-                conn.send(JSON.stringify({
-                    from: roomId,
-                    to: conn.name,
-                    type: 'room_peers',
-                    room: roomId,
-                    message: members,
-                    online: members.filter(isOnline)
-                }))
-            }
-            members.forEach(member => {
-                if (member !== conn.name) {
-                    sendTo(member, {from: conn.name, to: roomId, type: 'room_join', message: roomId})
-                }
-            })
-            return
-        }
-
-        if (data.type === 'room_leave' && room) {
-            leaveRoom(String(room), conn.name)
-            return
-        }
-
         if (!data.to) return
 
-        connections.forEach(client => {
-            if (client.name === data.to && client.readyState === 1) {
-                client.send(JSON.stringify({from: conn.name, type: data.type, message: data.message}))
-            }
-        })
+        sendTo(data.to, {from: conn.name, to: data.to, type: data.type, message: data.message})
     })
 
     conn.on('close', () => {
@@ -131,8 +58,6 @@ wss.on('connection', (conn, request) => {
         if (idx !== -1) {
             connections.splice(idx, 1)
         }
-        if (isOnline(conn.name)) return
-        scheduleLeave(conn.name)
     })
 })
 
