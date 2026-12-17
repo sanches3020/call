@@ -1,12 +1,15 @@
-app.controller('call', function ($scope, socket) {
+app.controller('call', function ($scope, socket, $location, settings) {
 
     const NAME_STORAGE_KEY = 'call_username'
     const params = new URLSearchParams(location.search)
-    const generateName = () => `user_${Math.random().toString(36).slice(2, 7)}`
-    const userName = (params.get('name') || sessionStorage.getItem(NAME_STORAGE_KEY) || generateName()).trim()
+    const generateName = () => Math.random().toString(36).slice(2, 7)
+    const storedName = String(settings.get(NAME_STORAGE_KEY, '') || '').trim()
+    const userName = storedName || generateName()
+    const linkedName = String($location.search().name || params.get('name') || '').trim()
+    const peerName = linkedName && linkedName !== userName ? linkedName : (params.get('peer') || '').trim()
 
-    sessionStorage.setItem(NAME_STORAGE_KEY, userName)
-    const peerName = (params.get('peer') || '').trim()
+    settings.set(NAME_STORAGE_KEY, userName)
+    if (!linkedName) $location.search('name', userName).replace()
 
     $scope.inCall = false
     $scope.showVideo = false
