@@ -47,8 +47,19 @@ app.controller('call', function ($scope, socket, $location, settings) {
     })
     const syncPeers = () => {
         const list = [{name: userName, self: true, videoOn: $scope.selfVideoOn, muted: $scope.muted, speaking: false}]
-        if (peerName && peerName !== userName) list.push({name: peerName, self: false, ...getPeerState(peerName)})
+        new Set([peerName, ...Object.keys(calls)]).forEach(name => {
+            if (name && name !== userName && !list.some(p => p.name === name)) list.push({name, self: false, ...getPeerState(name)})
+        })
         $scope.peers = list
+    }
+    const attachPeerStream = (name) => {
+        const call = calls[name]
+        const el = document.getElementById('peer-video-' + name)
+        if (call && call.peerStream && el && el.srcObject !== call.peerStream) {
+            el.srcObject = call.peerStream
+            el.play().catch(() => {
+            })
+        }
     }
     const setStage = (owner, stream) => {
         if (!stream) return
@@ -119,6 +130,8 @@ app.controller('call', function ($scope, socket, $location, settings) {
             updateStage()
         } else if (state === 'video_play' || state === 'video_stop') {
             updateStage()
+        } else if (state === 'audio_play' || state === 'camera_play') {
+            attachPeerStream(name)
         } else if (state === 'audio_start' || state === 'audio_stop') {
             getPeerState(name).speaking = state === 'audio_start'
             syncPeers()
