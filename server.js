@@ -8,57 +8,27 @@ app.use(express.static('app'))
 const server = http.createServer(app)
 
 const wss = new WebSocketServer({server})
-const connections = []
+const connections = new Map()
 
 const sendTo = (name, payload) => {
-    connections.forEach(client => {
-        if (client.name !== name || client.readyState !== 1) return
-        try {
-            client.send(JSON.stringify(payload))
-        } catch (error) {
-            logger.error('SEND to ' + name + ' failed: ' + (error?.message || String(error)))
-        }
-    })
+    const client = connections.get(name)
+    if (client?.readyState === 1) client.send(JSON.stringify(payload))
 }
 
 wss.on('connection', (conn, request) => {
     const name = new URLSearchParams(request.url.split('?')[1] ?? '').get('name')
     if (!name) return conn.close()
-
-    for (let i = connections.length - 1; i >= 0; i--) {
-        if (connections[i].name === name) {
-            try {
-                connections[i].close()
-            } catch (_) {
-            }
-            connections.splice(i, 1)
-        }
-    }
-
-    connections.push(conn)
+    connections.get(name)?.close()
+    connections.set(name, conn)
     conn.name = name
     logger.log('CONNECTED ' + name)
 
     conn.on('message', (message) => {
-        let data
-        try {
-            data = JSON.parse(message)
-        } catch (error) {
-            logger.error('INVALID MESSAGE from ' + name + ': ' + (error?.message || String(error)))
-            return
-        }
-
-        if (!data.to) return
-
-        sendTo(data.to, {from: conn.name, to: data.to, type: data.type, message: data.message})
+        const data = JSON.parse(message)
+        sendTo(data.to, {from: name, to: data.to, type: data.type, message: data.message})
     })
 
-    conn.on('close', () => {
-        const idx = connections.indexOf(conn)
-        if (idx !== -1) {
-            connections.splice(idx, 1)
-        }
-    })
+    conn.on('close', () => connections.get(name) === conn && connections.delete(name))
 })
 
 logger.init(wss)
