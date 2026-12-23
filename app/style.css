@@ -153,6 +153,18 @@ md-icon {
     margin: 0;
 }
 
+.peer-tile {
+    width: 200px;
+    height: 112px;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.peer-tile.peer-speaking {
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
 @media (max-width: 660px) {
     .text1 {
         font-size: 24px;

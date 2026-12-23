@@ -1,5 +1,4 @@
 app.controller('call', function ($scope, socket, $location, settings) {
-
     const NAME_STORAGE_KEY = 'call_username'
     const params = new URLSearchParams(location.search)
     const generateName = () => Math.random().toString(36).slice(2, 7)
@@ -7,17 +6,23 @@ app.controller('call', function ($scope, socket, $location, settings) {
     const userName = storedName || generateName()
     const linkedName = String($location.search().name || params.get('name') || '').trim()
     const peerName = linkedName && linkedName !== userName ? linkedName : (params.get('peer') || '').trim()
-
     settings.set(NAME_STORAGE_KEY, userName)
     if (!linkedName) $location.search('name', userName).replace()
 
-    $scope.inCall = false
-    $scope.showVideo = false
-    $scope.sharing = false
-    $scope.muted = false
-    $scope.selfVideoOn = false
-    $scope.stageStatus = 'Ожидание собеседника'
-    $scope.peers = []
+    Object.assign($scope, {
+        inCall: false,
+        showVideo: false,
+        sharing: false,
+        muted: false,
+        selfVideoOn: false,
+        stageStatus: 'Ожидание собеседника',
+        peers: [],
+        incoming: false
+    })
+    $scope.acceptCall = () => {
+        $scope.incoming = false;
+        Object.values(calls).forEach(c => c.accept())
+    }
 
     const calls = {}
     const peerState = {}
@@ -25,38 +30,31 @@ app.controller('call', function ($scope, socket, $location, settings) {
     let pinned = null
     const sound_call = new Audio('/sounds/call.mp3')
     sound_call.loop = true
-    const playSound = (file) => new Audio('/sounds/' + file).play().catch(() => {
+    const playSound = file => new Audio('/sounds/' + file).play().catch(() => {
     })
     const log = (...args) => console.log('[call]', ...args)
     const send = (to, type, message) => socket.send({from: userName, to, type, message})
-    const reportError = (context, detail) => {
-        console.error('[call] ERROR', context + ':', String((detail && (detail.stack || detail.message || detail.name)) || detail || 'Неизвестная ошибка'))
-    }
-    const onWindowError = (event) => reportError('window', event.error || event.message)
-    const onUnhandledRejection = (event) => reportError('promise', event.reason)
+    const reportError = (context, detail) => console.error('[call] ERROR', context + ':', String((detail && (detail.stack || detail.message || detail.name)) || detail || 'Неизвестная ошибка'))
+    const onWindowError = event => reportError('window', event.error || event.message)
+    const onUnhandledRejection = event => reportError('promise', event.reason)
     window.addEventListener('error', onWindowError)
     window.addEventListener('unhandledrejection', onUnhandledRejection)
     $scope.$on('$destroy', () => {
-        window.removeEventListener('error', onWindowError)
+        window.removeEventListener('error', onWindowError);
         window.removeEventListener('unhandledrejection', onUnhandledRejection)
     })
-    const getPeerState = (name) => peerState[name] || (peerState[name] = {
-        videoOn: false,
-        muted: false,
-        speaking: false
-    })
+    const getPeerState = name => peerState[name] || (peerState[name] = {videoOn: false, muted: false, speaking: false})
     const syncPeers = () => {
-        const list = [{name: userName, self: true, videoOn: $scope.selfVideoOn, muted: $scope.muted, speaking: false}]
-        new Set([peerName, ...Object.keys(calls)]).forEach(name => {
-            if (name && name !== userName && !list.some(p => p.name === name)) list.push({name, self: false, ...getPeerState(name)})
-        })
-        $scope.peers = list
+        const self = {name: userName, self: true, videoOn: $scope.selfVideoOn, muted: $scope.muted, speaking: false}
+        $scope.peers = [self, ...[...new Set([peerName, ...Object.keys(calls)])].filter(n => n && n !== userName).map(name => ({
+            name,
+            self: false, ...getPeerState(name)
+        }))]
     }
-    const attachPeerStream = (name) => {
-        const call = calls[name]
-        const el = document.getElementById('peer-video-' + name)
+    const attachPeerStream = name => {
+        const call = calls[name], el = document.getElementById('peer-video-' + name)
         if (call && call.peerStream && el && el.srcObject !== call.peerStream) {
-            el.srcObject = call.peerStream
+            el.srcObject = call.peerStream;
             el.play().catch(() => {
             })
         }
@@ -72,80 +70,75 @@ app.controller('call', function ($scope, socket, $location, settings) {
         el.play().catch(() => {
         })
         $scope.showVideo = true
-        $scope.stageStatus = owner === 'self'
-            ? (stream === localScreenStream ? 'Вы демонстрируете свой экран' : 'Ваше видео')
-            : (call && call.remoteScreenStream === stream ? 'Демонстрация экрана — ' + owner : 'Видео — ' + owner)
+        $scope.stageStatus = owner === 'self' ? (stream === localScreenStream ? 'Вы демонстрируете свой экран' : 'Ваше видео') : (call && call.remoteScreenStream === stream ? 'Демонстрация экрана — ' + owner : 'Видео — ' + owner)
     }
     const clearStage = () => {
         stageOwner = null
         const el = document.getElementById('video1')
         if (el) {
-            el.pause()
+            el.pause();
             el.srcObject = null
         }
         $scope.showVideo = false
         $scope.stageStatus = Object.keys(calls).length ? 'В звонке' : 'Ожидание собеседника'
     }
     const updateStage = () => {
-        const call = calls[pinned]
-        const pinnedStream = pinned === 'self'
-            ? ($scope.sharing ? localScreenStream : ($scope.selfVideoOn ? localCameraStream : null))
-            : (call && (call.remoteScreenStream || (getPeerState(pinned).videoOn ? call.peerStream : null)))
-        if (pinned && pinnedStream) return setStage(pinned, pinnedStream)
-        if ($scope.sharing && localScreenStream) return setStage('self', localScreenStream)
         const next = Object.keys(calls).find(n => calls[n].remoteScreenStream)
         if (next) return setStage(next, calls[next].remoteScreenStream)
+        const call = calls[pinned]
+        const pinnedStream = pinned === 'self' ? ($scope.sharing ? localScreenStream : ($scope.selfVideoOn ? localCameraStream : null)) : (call && (call.remoteScreenStream || (getPeerState(pinned).videoOn ? call.peerStream : null)))
+        if (pinned && pinnedStream) return setStage(pinned, pinnedStream)
+        if ($scope.sharing && localScreenStream) return setStage('self', localScreenStream)
         clearStage()
     }
-    const removePeer = (name) => {
+    const removePeer = name => {
         const call = calls[name]
         delete calls[name]
         delete peerState[name]
         $scope.inCall = false
+        $scope.incoming = false
         if (pinned === name) pinned = null
         if (stageOwner === name) updateStage()
         syncPeers()
         if (call && call.peer) {
-            call.callStop()
+            call.callStop();
             call.send('call_stop')
         }
     }
-    $scope.selectPeer = (name) => {
-        pinned = pinned === name ? null : name
+    $scope.selectPeer = name => {
+        pinned = pinned === name ? null : name;
         updateStage()
     }
     const onCallState = (name, state, detail) => $scope.$applyAsync(() => {
-        if (state === 'call_start') {
-            $scope.stageStatus = detail || 'Вызов...'
-        } else if (state === 'call_connecting') {
+        if (state === 'call_incoming') {
+            $scope.incoming = true;
+            $scope.stageStatus = 'Входящий звонок'
+        } else if (state === 'call_start') $scope.stageStatus = detail || 'Вызов...'
+        else if (state === 'call_connecting') {
+            $scope.incoming = false
             sound_call.pause()
+            if (calls[name]?.peer?.connectionState === 'connected') return
             $scope.stageStatus = detail || 'Соединение...'
-        } else if (state === 'reconnecting') {
-            $scope.stageStatus = detail || 'Восстановление соединения...'
-        } else if (state === 'call_connected') {
-            sound_call.pause()
+        } else if (state === 'reconnecting') $scope.stageStatus = detail || 'Восстановление соединения...'
+        else if (state === 'call_connected') {
+            sound_call.pause();
             if (!stageOwner) $scope.stageStatus = 'В звонке'
         } else if (state === 'video_start') {
-            $scope.sharing = true
+            $scope.sharing = true;
             updateStage()
-        } else if (state === 'video_play' || state === 'video_stop') {
-            updateStage()
-        } else if (state === 'audio_play' || state === 'camera_play') {
-            attachPeerStream(name)
-        } else if (state === 'audio_start' || state === 'audio_stop') {
-            getPeerState(name).speaking = state === 'audio_start'
+        } else if (state === 'video_play' || state === 'video_stop') updateStage()
+        else if (state === 'audio_play' || state === 'camera_play') attachPeerStream(name)
+        else if (state === 'audio_start' || state === 'audio_stop') {
+            getPeerState(name).speaking = state === 'audio_start';
             syncPeers()
-        } else if (['camera_error', 'share_error', 'error'].includes(state)) {
-            reportError(name, detail)
-        } else if (state === 'call_stop') {
-            removePeer(name)
-        }
+        } else if (['camera_error', 'share_error', 'error'].includes(state)) reportError(name, detail)
+        else if (state === 'call_stop') removePeer(name)
     })
     const createCall = (name, initiator) => {
         if (calls[name]) return calls[name]
         const call = new Call((type, message) => send(name, type, message), (state, detail) => onCallState(name, state, detail), 'peer-video-' + name, {
             polite: userName > name,
-            log: (message) => log('RTC [' + name + ']:', message)
+            log: message => log('RTC [' + name + ']:', message)
         })
         calls[name] = call
         const state = getPeerState(name)
@@ -176,8 +169,8 @@ app.controller('call', function ($scope, socket, $location, settings) {
             $scope.selfVideoOn = true
             const el = document.getElementById('local-camera')
             if (el) {
-                el.muted = true
-                el.srcObject = stream
+                el.muted = true;
+                el.srcObject = stream;
                 el.play().catch(() => {
                 })
             }
@@ -189,22 +182,19 @@ app.controller('call', function ($scope, socket, $location, settings) {
     const stopShare = () => {
         $scope.sharing = false
         Object.values(calls).forEach(c => c.stopScreenShare())
-        stopLocalScreen()
-        playSound('share_screen_off.mp3')
+        stopLocalScreen();
+        playSound('share_screen_off.mp3');
         updateStage()
     }
     $scope.toggleShare = () => {
         if (!$scope.inCall) return
-        if ($scope.sharing) {
-            stopShare()
-            return
-        }
+        if ($scope.sharing) return stopShare()
         navigator.mediaDevices.getDisplayMedia({video: true, audio: false}).then(stream => {
             localScreenStream = stream
             stream.getVideoTracks()[0].onended = () => $scope.$applyAsync(stopShare)
             $scope.$applyAsync(() => {
                 $scope.sharing = true
-                playSound('share_screen.mp3')
+                playSound('share_screen.mp3');
                 updateStage()
                 Object.values(calls).forEach(c => c.shareScreen())
             })
@@ -214,16 +204,19 @@ app.controller('call', function ($scope, socket, $location, settings) {
         Object.values(calls).forEach(c => c.hangup())
         Object.keys(calls).forEach(k => delete calls[k])
         Object.keys(peerState).forEach(k => delete peerState[k])
-        stopLocalCamera()
+        stopLocalCamera();
         stopLocalScreen()
         pinned = null
         clearStage()
         sound_call.pause()
-        $scope.inCall = false
-        $scope.sharing = false
-        $scope.selfVideoOn = false
-        $scope.muted = false
-        $scope.stageStatus = 'Ожидание собеседника'
+        Object.assign($scope, {
+            inCall: false,
+            incoming: false,
+            sharing: false,
+            selfVideoOn: false,
+            muted: false,
+            stageStatus: 'Ожидание собеседника'
+        })
         syncPeers()
     }
     $scope.toggleFullscreen = () => {
@@ -236,16 +229,16 @@ app.controller('call', function ($scope, socket, $location, settings) {
     const socketUrl = `${location.protocol === 'https:' ? 'wss://' : 'ws://'}${location.host}?name=${encodeURIComponent(userName)}`
     socket.on('open', () => {
         if (peerName) {
-            $scope.inCall = true
+            $scope.inCall = true;
             createCall(peerName, true)
         }
         Object.values(calls).forEach(call => call.resume())
     })
-    socket.on('message', (data) => {
+    socket.on('message', data => {
         if (typeof data !== 'object' || data === null) return
         if (data.from && ['call_start', 'call_answer', 'call_offer', 'call_candidate', 'call_stop', 'video_stop', 'camera_state', 'audio_state'].includes(data.type)) {
             if (data.type === 'call_start') {
-                $scope.inCall = true
+                $scope.inCall = true;
                 sound_call.play()
             }
             if (data.type === 'camera_state') {
