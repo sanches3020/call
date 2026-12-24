@@ -5,6 +5,11 @@ const CALL_SETTINGS = {
     ]
 }
 
+const OFFER_SETTINGS = {
+    offerToReceiveAudio: true,
+    offerToReceiveVideo: true
+}
+
 class Call {
     connection = null
     needNewOffer = false
@@ -48,7 +53,15 @@ class Call {
             this.log('connection state: ' + state)
             if (state === 'connected') {
                 this.retry.reset()
-                this.onConnected()
+                if (!this.timeTimer) {
+                    this.timeTimer = setInterval(() => {
+                        this.time++
+                        const minutes = String(Math.floor(this.time / 60)).padStart(2, '0')
+                        const seconds = String(this.time % 60).padStart(2, '0')
+                        this.status('call_duration', minutes + ':' + seconds)
+                    }, 1000)
+                }
+                this.status('call_connected', 'Подключено')
             } else if (state === 'disconnected') {
                 this.retry.tryLater(3000)
             } else if (state === 'failed') {
@@ -85,10 +98,7 @@ class Call {
         return this.addTask(async () => {
             try {
                 await this.media.addMyTracks()
-                const offer = await this.connection.createOffer({
-                    offerToReceiveAudio: true,
-                    offerToReceiveVideo: true
-                })
+                const offer = await this.connection.createOffer(OFFER_SETTINGS)
                 await this.connection.setLocalDescription(offer)
                 this.status('call_start', 'Ждём ответа...')
                 this.send('call_start', this.connection.localDescription)
@@ -156,7 +166,12 @@ class Call {
         } catch (error) {
             this.showError('message ' + data.type, error)
         }
-        await this.sendWaitingOffer()
+        if (this.needNewOffer && !this.closed && connection.signalingState === 'stable') {
+            this.needNewOffer = false
+            const restart = this.needRestart
+            this.needRestart = false
+            await this.sendNewOfferNow(restart)
+        }
     }
 
     answerCall() {
@@ -192,15 +207,6 @@ class Call {
         this.theirAddresses = []
     }
 
-    async sendWaitingOffer() {
-        const connection = this.connection
-        if (!this.needNewOffer || this.closed || !connection || connection.signalingState !== 'stable') return
-        this.needNewOffer = false
-        const restart = this.needRestart
-        this.needRestart = false
-        await this.sendNewOfferNow(restart)
-    }
-
     sendNewOffer(restart = false) {
         return this.addTask(() => this.sendNewOfferNow(restart))
     }
@@ -214,11 +220,7 @@ class Call {
         }
         this.sendingOffer = true
         try {
-            const offer = await this.connection.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: true,
-                iceRestart: !!restart
-            })
+            const offer = await this.connection.createOffer({...OFFER_SETTINGS, iceRestart: !!restart})
             await this.connection.setLocalDescription(offer)
             this.send('call_offer', this.connection.localDescription)
         } catch (error) {
@@ -226,18 +228,6 @@ class Call {
         } finally {
             this.sendingOffer = false
         }
-    }
-
-    onConnected() {
-        if (!this.timeTimer) {
-            this.timeTimer = setInterval(() => {
-                this.time++
-                const minutes = String(Math.floor(this.time / 60)).padStart(2, '0')
-                const seconds = String(this.time % 60).padStart(2, '0')
-                this.status('call_duration', minutes + ':' + seconds)
-            }, 1000)
-        }
-        this.status('call_connected', 'Подключено')
     }
 
     endCall() {

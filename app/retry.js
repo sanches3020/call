@@ -15,10 +15,8 @@ class Retry {
 
     reset() {
         this.tries = 0
-        if (this.timer) {
-            clearTimeout(this.timer)
-            this.timer = null
-        }
+        clearTimeout(this.timer)
+        this.timer = null
     }
 
     tryLater(delay) {

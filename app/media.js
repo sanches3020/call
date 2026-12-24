@@ -118,13 +118,6 @@ class Media {
         checkLevel()
     }
 
-    changeMute() {
-        const track = this.soundStream?.getAudioTracks()[0]
-        if (!track) return
-        track.enabled = !track.enabled
-        this.status(track.enabled ? 'audio_unmute' : 'audio_mute')
-    }
-
     setMute(muted) {
         this.muted = muted
         if (this.soundStream) this.soundStream.getAudioTracks().forEach(track => track.enabled = !muted)
@@ -175,18 +168,14 @@ class Media {
         return this.connection.getSenders().find(s => s.track && s.track.kind === 'video' && s !== this.cameraSender)
     }
 
-    removeMyScreen({tellThem = false} = {}) {
+    stopShare() {
         if (this.connection && this.sharingMyScreen) {
             const sender = this.getScreenSender()
             if (sender) this.connection.removeTrack(sender)
-            if (tellThem) this.send('video_stop', {})
+            this.send('video_stop', {})
             this.status('video_stop')
         }
         this.sharingMyScreen = false
-    }
-
-    stopShare() {
-        if (this.sharingMyScreen) this.removeMyScreen({tellThem: true})
     }
 
     stop() {
