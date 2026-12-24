@@ -136,10 +136,14 @@ app.controller('call', function ($scope, socket, $location, settings) {
     })
     const createCall = (name, initiator) => {
         if (calls[name]) return calls[name]
-        const call = new Call((type, message) => send(name, type, message), (state, detail) => onCallState(name, state, detail), 'peer-video-' + name, {
-            polite: userName > name,
-            log: message => log('RTC [' + name + ']:', message)
-        })
+        const call = new Call(
+            (type, message) => send(name, type, message),
+            (state, detail) => onCallState(name, state, detail),
+            'peer-video-' + name,
+            {
+                polite: userName > name,
+                log: message => log('RTC [' + name + ']:', message)
+            })
         calls[name] = call
         const state = getPeerState(name)
         call.remoteCameraStreamId = state.videoOn ? state.streamId : null

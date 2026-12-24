@@ -32,38 +32,39 @@ const RTC_CONFIG = {
 const MAX_RECOVERY_ATTEMPTS = 5
 
 class Call {
+    peer = null
+    audioStream = null
+    cameraSender = null
+    remoteScreenStream = null
+    remoteCameraStreamId = null
+    peerStream = null
+    muted = false
+    pendingRenegotiate = false
+    pendingIceRestart = false
+    isSpeaking = false
+    speakTimeout = null
+    duration = 0
+    durationTimer = null
+    localCandidates = []
+    remoteCandidates = []
+    isLocalScreenShare = false
+    polite = false
+    makingOffer = false
+    ignoreOffer = false
+    closed = false
+    pendingOffer = null
+    accepted = false
+    signalQueue = Promise.resolve()
+    reconnectAttempts = 0
+    reconnectTimer = null
+    log = () => {}
+
     constructor(send, status, peerElementId, options = {}) {
-        Object.assign(this, {
-            peer: null,
-            audioStream: null,
-            send: send,
-            status: status || (() => {}),
-            peerElementId: peerElementId,
-            cameraSender: null,
-            remoteScreenStream: null,
-            remoteCameraStreamId: null,
-            peerStream: null,
-            muted: false,
-            pendingRenegotiate: false,
-            pendingIceRestart: false,
-            isSpeaking: false,
-            speakTimeout: null,
-            duration: 0,
-            durationTimer: null,
-            localCandidates: [],
-            remoteCandidates: [],
-            isLocalScreenShare: false,
-            polite: !!options.polite,
-            makingOffer: false,
-            ignoreOffer: false,
-            closed: false,
-            pendingOffer: null,
-            accepted: false,
-            signalQueue: Promise.resolve(),
-            reconnectAttempts: 0,
-            reconnectTimer: null,
-            log: options.log || (() => {})
-        })
+        this.send = send
+        this.status = status || (() => {})
+        this.peerElementId = peerElementId
+        this.polite = !!options.polite
+        this.log = options.log || (() => {})
         this.peer = new RTCPeerConnection(RTC_CONFIG)
         this.peer.onconnectionstatechange = () => {
             const state = this.peer ? this.peer.connectionState : 'closed'
@@ -100,65 +101,6 @@ class Call {
         this.status('error', detail)
     }
 
-    async flushCandidates() {
-        this.localCandidates.forEach(candidate => this.send('call_candidate', candidate))
-        this.localCandidates = []
-        for (const candidate of this.remoteCandidates) {
-            try {
-                await this.peer.addIceCandidate(candidate)
-            } catch (error) {
-                this.log('addIceCandidate failed: ' + ((error && error.message) || error))
-            }
-        }
-        this.remoteCandidates = []
-    }
-
-    addPeerTrack(track) {
-        if (!this.peerStream) this.peerStream = new MediaStream()
-        if (!this.peerStream.getTracks().some(t => t.id === track.id)) this.peerStream.addTrack(track)
-        const el = document.getElementById(this.peerElementId)
-        if (el && el.srcObject !== this.peerStream) {
-            el.srcObject = this.peerStream
-            el.play().catch(() => {})
-        }
-    }
-
-    streamPlay(event) {
-        if (event.track.kind === 'audio') {
-            if (event.streams && event.streams[0]) {
-                this.addPeerTrack(event.track)
-                this.status('audio_play')
-                this.initAudioAnalyser(event.streams[0])
-            }
-        } else if (event.track.kind === 'video') {
-            const stream = (event.streams && event.streams[0]) || new MediaStream([event.track])
-            if (this.remoteCameraStreamId && stream.id === this.remoteCameraStreamId) {
-                this.addPeerTrack(event.track)
-                this.status('camera_play')
-                return
-            }
-            this.remoteScreenStream = stream
-            this.status('video_play', stream)
-            event.track.onended = () => {
-                this.remoteScreenStream = null
-                this.status('video_stop')
-            }
-        }
-    }
-
-    async addLocalTracks() {
-        if (this.audioStream) return
-        this.audioStream = await navigator.mediaDevices.getUserMedia({audio: true})
-        this.audioStream.getTracks().forEach(track => {
-            track.enabled = !this.muted
-            this.peer.addTrack(track, this.audioStream)
-        })
-        if (localCameraStream) {
-            this.cameraSender = this.peer.addTrack(localCameraStream.getVideoTracks()[0], localCameraStream)
-            this.send('camera_state', {on: true, streamId: localCameraStream.id})
-        }
-    }
-
     callStart() {
         return this.enqueue(async () => {
             try {
@@ -175,26 +117,6 @@ class Call {
 
     messageReceive(data) {
         return this.enqueue(() => this.processMessage(data))
-    }
-
-    accept() {
-        return this.enqueue(async () => {
-            const offer = this.pendingOffer
-            if (!offer) return
-            this.pendingOffer = null
-            this.accepted = true
-            const pc = this.peer
-            try {
-                this.status('call_connecting', 'Подключение...')
-                await pc.setRemoteDescription(offer)
-                await this.addLocalTracks()
-                await pc.setLocalDescription(await pc.createAnswer())
-                this.send('call_answer', pc.localDescription)
-                await this.flushCandidates()
-            } catch (error) {
-                this.reportError('accept', error)
-            }
-        })
     }
 
     async processMessage(data) {
@@ -254,12 +176,85 @@ class Call {
         await this.flushPending()
     }
 
+    accept() {
+        return this.enqueue(async () => {
+            const offer = this.pendingOffer
+            if (!offer) return
+            this.pendingOffer = null
+            this.accepted = true
+            const pc = this.peer
+            try {
+                this.status('call_connecting', 'Подключение...')
+                await pc.setRemoteDescription(offer)
+                await this.addLocalTracks()
+                await pc.setLocalDescription(await pc.createAnswer())
+                this.send('call_answer', pc.localDescription)
+                await this.flushCandidates()
+            } catch (error) {
+                this.reportError('accept', error)
+            }
+        })
+    }
+
+    async addLocalTracks() {
+        if (this.audioStream) return
+        this.audioStream = await navigator.mediaDevices.getUserMedia({audio: true})
+        this.audioStream.getTracks().forEach(track => {
+            track.enabled = !this.muted
+            this.peer.addTrack(track, this.audioStream)
+        })
+        if (localCameraStream) {
+            this.cameraSender = this.peer.addTrack(localCameraStream.getVideoTracks()[0], localCameraStream)
+            this.send('camera_state', {on: true, streamId: localCameraStream.id})
+        }
+    }
+
+    async flushCandidates() {
+        this.localCandidates.forEach(candidate => this.send('call_candidate', candidate))
+        this.localCandidates = []
+        for (const candidate of this.remoteCandidates) {
+            try {
+                await this.peer.addIceCandidate(candidate)
+            } catch (error) {
+                this.log('addIceCandidate failed: ' + ((error && error.message) || error))
+            }
+        }
+        this.remoteCandidates = []
+    }
+
     async flushPending() {
         if (!this.pendingRenegotiate || this.closed || !this.peer || this.peer.signalingState !== 'stable') return
         this.pendingRenegotiate = false
         const iceRestart = this.pendingIceRestart
         this.pendingIceRestart = false
         await this.renegotiateNow(iceRestart)
+    }
+
+    renegotiate(iceRestart = false) {
+        return this.enqueue(() => this.renegotiateNow(iceRestart))
+    }
+
+    async renegotiateNow(iceRestart = false) {
+        if (this.closed || !this.peer) return
+        if (this.makingOffer || this.peer.signalingState !== 'stable') {
+            this.pendingRenegotiate = true
+            this.pendingIceRestart = this.pendingIceRestart || iceRestart
+            return
+        }
+        this.makingOffer = true
+        try {
+            const offer = await this.peer.createOffer({
+                offerToReceiveAudio: true,
+                offerToReceiveVideo: true,
+                iceRestart: !!iceRestart
+            })
+            await this.peer.setLocalDescription(offer)
+            this.send('call_offer', this.peer.localDescription)
+        } catch (error) {
+            this.reportError('renegotiate', error)
+        } finally {
+            this.makingOffer = false
+        }
     }
 
     callConnected() {
@@ -272,6 +267,69 @@ class Call {
             }, 1000)
         }
         this.status('call_connected', 'Подключено')
+    }
+
+    streamPlay(event) {
+        if (event.track.kind === 'audio') {
+            if (event.streams && event.streams[0]) {
+                this.addPeerTrack(event.track)
+                this.status('audio_play')
+                this.initAudioAnalyser(event.streams[0])
+            }
+        } else if (event.track.kind === 'video') {
+            const stream = (event.streams && event.streams[0]) || new MediaStream([event.track])
+            if (this.remoteCameraStreamId && stream.id === this.remoteCameraStreamId) {
+                this.addPeerTrack(event.track)
+                this.status('camera_play')
+                return
+            }
+            this.remoteScreenStream = stream
+            this.status('video_play', stream)
+            event.track.onended = () => {
+                this.remoteScreenStream = null
+                this.status('video_stop')
+            }
+        }
+    }
+
+    addPeerTrack(track) {
+        if (!this.peerStream) this.peerStream = new MediaStream()
+        if (!this.peerStream.getTracks().some(t => t.id === track.id)) this.peerStream.addTrack(track)
+        const el = document.getElementById(this.peerElementId)
+        if (el && el.srcObject !== this.peerStream) {
+            el.srcObject = this.peerStream
+            el.play().catch(() => {})
+        }
+    }
+
+    initAudioAnalyser(stream) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)()
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 512
+        ctx.createMediaStreamSource(stream).connect(analyser)
+        const bufferLength = analyser.frequencyBinCount
+        const dataArray = new Uint8Array(bufferLength)
+        const stop = () => {
+            this.isSpeaking = false
+            this.status('audio_stop')
+        }
+        const checkVolume = () => {
+            if (!this.peer) return
+            analyser.getByteFrequencyData(dataArray)
+            const average = dataArray.reduce((acc, val) => acc + val, 0) / bufferLength
+            if (average > 25) {
+                if (!this.isSpeaking) {
+                    this.isSpeaking = true
+                    this.status('audio_start')
+                }
+                clearTimeout(this.speakTimeout)
+                this.speakTimeout = setTimeout(stop, 1000)
+            } else if (this.isSpeaking && !this.speakTimeout) {
+                this.speakTimeout = setTimeout(stop, 1000)
+            }
+            requestAnimationFrame(checkVolume)
+        }
+        checkVolume()
     }
 
     toggleMute() {
@@ -311,31 +369,38 @@ class Call {
         this.status('camera_stop')
     }
 
-    renegotiate(iceRestart = false) {
-        return this.enqueue(() => this.renegotiateNow(iceRestart))
+    async shareScreen() {
+        try {
+            if (!this.peer || !localScreenStream) return
+            const screenTrack = localScreenStream.getVideoTracks()[0]
+            this.isLocalScreenShare = true
+            const videoSender = this.screenSender()
+            if (videoSender) await videoSender.replaceTrack(screenTrack)
+            else this.peer.addTrack(screenTrack, localScreenStream)
+            await this.renegotiate()
+            this.status('video_start')
+        } catch (error) {
+            this.isLocalScreenShare = false
+            this.status('share_error', error.toString())
+        }
     }
 
-    async renegotiateNow(iceRestart = false) {
-        if (this.closed || !this.peer) return
-        if (this.makingOffer || this.peer.signalingState !== 'stable') {
-            this.pendingRenegotiate = true
-            this.pendingIceRestart = this.pendingIceRestart || iceRestart
-            return
+    screenSender() {
+        return this.peer.getSenders().find(s => s.track && s.track.kind === 'video' && s !== this.cameraSender)
+    }
+
+    cleanupLocalScreen({notifyRemote = false} = {}) {
+        if (this.peer && this.isLocalScreenShare) {
+            const sender = this.screenSender()
+            if (sender) this.peer.removeTrack(sender)
+            if (notifyRemote) this.send('video_stop', {})
+            this.status('video_stop')
         }
-        this.makingOffer = true
-        try {
-            const offer = await this.peer.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: true,
-                iceRestart: !!iceRestart
-            })
-            await this.peer.setLocalDescription(offer)
-            this.send('call_offer', this.peer.localDescription)
-        } catch (error) {
-            this.reportError('renegotiate', error)
-        } finally {
-            this.makingOffer = false
-        }
+        this.isLocalScreenShare = false
+    }
+
+    stopScreenShare() {
+        if (this.isLocalScreenShare) this.cleanupLocalScreen({notifyRemote: true})
     }
 
     resetRecovery() {
@@ -384,70 +449,6 @@ class Call {
         this.resetRecovery()
         if (this.closed || !this.peer) return
         this.restartConnection()
-    }
-
-    screenSender() {
-        return this.peer.getSenders().find(s => s.track && s.track.kind === 'video' && s !== this.cameraSender)
-    }
-
-    cleanupLocalScreen({notifyRemote = false} = {}) {
-        if (this.peer && this.isLocalScreenShare) {
-            const sender = this.screenSender()
-            if (sender) this.peer.removeTrack(sender)
-            if (notifyRemote) this.send('video_stop', {})
-            this.status('video_stop')
-        }
-        this.isLocalScreenShare = false
-    }
-
-    async shareScreen() {
-        try {
-            if (!this.peer || !localScreenStream) return
-            const screenTrack = localScreenStream.getVideoTracks()[0]
-            this.isLocalScreenShare = true
-            const videoSender = this.screenSender()
-            if (videoSender) await videoSender.replaceTrack(screenTrack)
-            else this.peer.addTrack(screenTrack, localScreenStream)
-            await this.renegotiate()
-            this.status('video_start')
-        } catch (error) {
-            this.isLocalScreenShare = false
-            this.status('share_error', error.toString())
-        }
-    }
-
-    stopScreenShare() {
-        if (this.isLocalScreenShare) this.cleanupLocalScreen({notifyRemote: true})
-    }
-
-    initAudioAnalyser(stream) {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)()
-        const analyser = ctx.createAnalyser()
-        analyser.fftSize = 512
-        ctx.createMediaStreamSource(stream).connect(analyser)
-        const bufferLength = analyser.frequencyBinCount
-        const dataArray = new Uint8Array(bufferLength)
-        const stop = () => {
-            this.isSpeaking = false
-            this.status('audio_stop')
-        }
-        const checkVolume = () => {
-            if (!this.peer) return
-            analyser.getByteFrequencyData(dataArray)
-            const average = dataArray.reduce((acc, val) => acc + val, 0) / bufferLength
-            if (average > 25) {
-                if (!this.isSpeaking) {
-                    this.isSpeaking = true
-                    this.status('audio_start')
-                }
-                clearTimeout(this.speakTimeout)
-                this.speakTimeout = setTimeout(stop, 1000)
-            } else if (this.isSpeaking && !this.speakTimeout) {
-                this.speakTimeout = setTimeout(stop, 1000)
-            }
-            requestAnimationFrame(checkVolume)
-        }
-        checkVolume()
     }
 
     hangup() {
