@@ -70,27 +70,44 @@ app.factory('socket', function ($rootScope) {
         $rootScope.$applyAsync(() => listeners[event].forEach(fn => fn(data)))
     }
 
+    const log = (direction, data) => console.log('WS ' + direction, data)
+
+    const open = (url) => {
+        ws = new WebSocket(url)
+        ws.onopen = () => {
+            log('open', url)
+            dispatch('open')
+        }
+        ws.onmessage = (event) => {
+            let data
+            try {
+                data = JSON.parse(event.data)
+            } catch {
+                data = event.data
+            }
+            log('<-', data)
+            dispatch('message', data)
+        }
+        ws.onclose = () => {
+            log('close', 'переподключение через 2с')
+            dispatch('close')
+            setTimeout(() => open(url), 2000)
+        }
+        ws.onerror = (error) => {
+            console.error('WS error', error)
+            dispatch('error', error)
+        }
+    }
+
     return {
         connect: function (url) {
-            ws = new WebSocket(url)
-            ws.onopen = () => dispatch('open')
-            ws.onmessage = (event) => {
-                let data
-                try {
-                    data = JSON.parse(event.data)
-                } catch {
-                    data = event.data
-                }
-                dispatch('message', data)
-            }
-            ws.onclose = () => dispatch('close')
-            ws.onerror = (error) => dispatch('error', error)
+            open(url)
         },
         send: function (data) {
-            if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data))
-        },
-        isOpen: function () {
-            return !!ws && ws.readyState === WebSocket.OPEN
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                log('->', data)
+                ws.send(JSON.stringify(data))
+            }
         },
         on: function (event, fn) {
             listeners[event].push(fn)

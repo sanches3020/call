@@ -2,7 +2,8 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Prototype</title>
+    <title>Garage</title>
+    <link rel="icon" type="image/svg+xml" href="utils/icon/call-of-duty.svg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <script src="node_modules/angular/angular.min.js"></script>
@@ -31,33 +32,14 @@
     ng-controller="main"
     ng-cloak>
     <div class="row acc back-gray100 ph16 pv8 gap8">
-        <md-button class="md-icon-button"
-            ng-click="toggleMenu()"
-            md-no-ink>
-            <md-icon>menu</md-icon>
-        </md-button>
+        <md-icon class="size20">videocam</md-icon>
         <div class="text3 bold">
-            Prototype
+            Garage
         </div>
         <div class="flex">
         </div>
     </div>
     <div class="row flex">
-        <md-sidenav class="md-sidenav-left md-whiteframe-z2 back-gray100 text-white scroll-disabled"
-            md-component-id="left"
-            md-is-open="is_menu_open"
-            md-is-locked-open="is_menu_open"
-            md-disable-backdrop>
-            <div class="col gap4">
-                <div class="row p8 r4 gap8 relative"
-                    ng-repeat="item in menu track by $index"
-                    ng-click="openMenu(item)"
-                    md-ink-ripple>
-                    <md-icon class="m0" ng-if="item.icon">{{item.icon}}</md-icon>
-                    <div class="text4 text-crop">{{item.title}}</div>
-                </div>
-            </div>
-        </md-sidenav>
         <div class="flex col back-gray50">
             <div class="flex col fade scroll-vertical" ui-view>
             </div>
