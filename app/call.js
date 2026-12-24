@@ -1,16 +1,15 @@
-const CALL_SETTINGS = {
-    iceServers: [
-        {urls: 'stun:stun.l.google.com:19302'},
-        {urls: 'turn:77.37.49.7:3478', username: 'user', credential: 'pass'}
-    ]
-}
-
 const OFFER_SETTINGS = {
     offerToReceiveAudio: true,
     offerToReceiveVideo: true
 }
 
 class Call {
+    settings = {
+        iceServers: [
+            {urls: 'stun:stun.l.google.com:19302'},
+            {urls: 'turn:77.37.49.7:3478', username: 'user', credential: 'pass'}
+        ]
+    }
     connection = null
     needNewOffer = false
     needRestart = false
@@ -18,38 +17,36 @@ class Call {
     timeTimer = null
     myAddresses = []
     theirAddresses = []
-    goSecond = false
     sendingOffer = false
     skipOffer = false
     closed = false
     savedOffer = null
     accepted = false
     nextTask = Promise.resolve()
-    log = () => {}
 
     constructor(send, status, videoId, options = {}) {
         this.send = send
         this.status = status || (() => {})
         this.goSecond = !!options.goSecond
         this.log = options.log || (() => {})
-        this.connection = new RTCPeerConnection(CALL_SETTINGS)
+        this.connection = new RTCPeerConnection(this.settings)
         this.media = new Media({
             connection: this.connection,
             videoId: videoId,
             send: send,
             status: this.status,
-            sendNewOffer: () => this.sendNewOffer()
+            sendNewOffer: () => this.addTask(() => this.sendNewOfferNow())
         })
         this.retry = new Retry({
             getConnection: () => this.connection,
             isClosed: () => this.closed,
-            sendNewOffer: restart => this.sendNewOffer(restart),
+            sendNewOffer: restart => this.addTask(() => this.sendNewOfferNow(restart)),
             stopCall: () => this.stopCall(),
             status: this.status,
             log: this.log
         })
         this.connection.onconnectionstatechange = () => {
-            const state = this.connection ? this.connection.connectionState : 'closed'
+            const state = this.connection?.connectionState || 'closed'
             this.log('connection state: ' + state)
             if (state === 'connected') {
                 this.retry.reset()
@@ -62,22 +59,17 @@ class Call {
                     }, 1000)
                 }
                 this.status('call_connected', 'Подключено')
-            } else if (state === 'disconnected') {
-                this.retry.tryLater(3000)
-            } else if (state === 'failed') {
-                this.retry.tryLater(0)
+            } else if (state === 'disconnected' || state === 'failed') {
+                this.retry.tryLater(state === 'failed' ? 0 : 3000)
             }
         }
         this.connection.onicecandidate = event => {
             if (!event || !event.candidate) return
-            if (this.connection && this.connection.remoteDescription) {
-                this.send('call_candidate', event.candidate)
-            } else {
-                this.myAddresses.push(event.candidate)
-            }
+            if (this.connection?.remoteDescription) this.send('call_candidate', event.candidate)
+            else this.myAddresses.push(event.candidate)
         }
         this.connection.oniceconnectionstatechange = () => {
-            const state = this.connection ? this.connection.iceConnectionState : 'closed'
+            const state = this.connection?.iceConnectionState || 'closed'
             this.log('network state: ' + state)
         }
         this.connection.ontrack = event => this.media.playStream(event)
@@ -96,31 +88,22 @@ class Call {
 
     startCall() {
         return this.addTask(async () => {
-            try {
-                await this.media.addMyTracks()
-                const offer = await this.connection.createOffer(OFFER_SETTINGS)
-                await this.connection.setLocalDescription(offer)
-                this.status('call_start', 'Ждём ответа...')
-                this.send('call_start', this.connection.localDescription)
-            } catch (error) {
-                this.showError('start call', error)
-            }
+            await this.media.addMyTracks()
+            const offer = await this.connection.createOffer(OFFER_SETTINGS)
+            await this.connection.setLocalDescription(offer)
+            this.status('call_start', 'Ждём ответа...')
+            this.send('call_start', this.connection.localDescription)
         })
-    }
-
-    getMessage(data) {
-        return this.addTask(() => this.readMessage(data))
     }
 
     async readMessage(data) {
         if (data.type === 'call_stop') return this.stopCall()
         if (data.type === 'video_stop') {
             this.media.theirScreen = null
-            this.status('video_stop')
-            return
+            return this.status('video_stop')
         }
         if (data.type === 'camera_state') {
-            this.media.theirCameraId = data.message && data.message.on ? data.message.streamId : null
+            this.media.theirCameraId = data.message?.on ? data.message.streamId : null
             return
         }
         if (this.closed || !this.connection) return
@@ -140,12 +123,7 @@ class Call {
                     return
                 }
                 this.skipOffer = false
-                await connection.setRemoteDescription(data.message)
-                if (data.type === 'call_start') await this.media.addMyTracks()
-                await connection.setLocalDescription(await connection.createAnswer())
-                this.status('call_connecting', 'Подключение...')
-                this.send('call_answer', connection.localDescription)
-                await this.sendAddresses()
+                await this.answer(data.message, data.type === 'call_start')
             } else if (data.type === 'call_answer') {
                 if (connection.signalingState === 'have-local-offer') {
                     this.status('call_connecting', 'Подключение...')
@@ -174,23 +152,23 @@ class Call {
         }
     }
 
+    async answer(offer, addTracks) {
+        const connection = this.connection
+        await connection.setRemoteDescription(offer)
+        if (addTracks) await this.media.addMyTracks()
+        await connection.setLocalDescription(await connection.createAnswer())
+        this.status('call_connecting', 'Подключение...')
+        this.send('call_answer', connection.localDescription)
+        await this.sendAddresses()
+    }
+
     answerCall() {
         return this.addTask(async () => {
             const offer = this.savedOffer
             if (!offer) return
             this.savedOffer = null
             this.accepted = true
-            const connection = this.connection
-            try {
-                this.status('call_connecting', 'Подключение...')
-                await connection.setRemoteDescription(offer)
-                await this.media.addMyTracks()
-                await connection.setLocalDescription(await connection.createAnswer())
-                this.send('call_answer', connection.localDescription)
-                await this.sendAddresses()
-            } catch (error) {
-                this.showError('answer', error)
-            }
+            await this.answer(offer, true)
         })
     }
 
@@ -207,10 +185,6 @@ class Call {
         this.theirAddresses = []
     }
 
-    sendNewOffer(restart = false) {
-        return this.addTask(() => this.sendNewOfferNow(restart))
-    }
-
     async sendNewOfferNow(restart = false) {
         if (this.closed || !this.connection) return
         if (this.sendingOffer || this.connection.signalingState !== 'stable') {
@@ -223,8 +197,6 @@ class Call {
             const offer = await this.connection.createOffer({...OFFER_SETTINGS, iceRestart: !!restart})
             await this.connection.setLocalDescription(offer)
             this.send('call_offer', this.connection.localDescription)
-        } catch (error) {
-            this.showError('new offer', error)
         } finally {
             this.sendingOffer = false
         }

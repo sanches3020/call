@@ -253,7 +253,7 @@ app.controller('call', function ($scope, socket, $location, settings) {
             }
             if (data.type === 'call_start' && peerName) syncPeers()
             const call = calls[data.from] || (['call_start', 'call_offer'].includes(data.type) ? createCall(data.from, false) : null)
-            call?.getMessage(data)
+            call?.addTask(() => call.readMessage(data))
         }
     })
     socket.connect(socketUrl)
