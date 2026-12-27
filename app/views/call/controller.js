@@ -220,7 +220,7 @@ app.controller('call', function ($scope, socket, $location, settings) {
         syncPeers()
     }
     $scope.toggleFullscreen = () => {
-        if ($scope.sharing || !$scope.showVideo) return
+        if (!$scope.showVideo) return
         const videoEl = document.getElementById('video1')
         if (document.fullscreenElement) document.exitFullscreen()
         else videoEl?.requestFullscreen().catch(() => {
